@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import type { Rol } from "@prisma/client";
+import type { Rol } from "../generated/prisma/client";
 import { db } from "./db";
 import { normalizarNombre, validarPin } from "./pin";
 

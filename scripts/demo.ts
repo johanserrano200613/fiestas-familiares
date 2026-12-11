@@ -1,11 +1,11 @@
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { db } from "../lib/db";
 import { hashPin, normalizarNombre } from "../lib/pin";
-import type { Rol } from "@prisma/client";
+import type { Rol } from "../generated/prisma/client";
 
 async function cargarDemo() {
   const url = process.env.DATABASE_URL ?? "";
-  if (url !== "file:" + resolve("data/fiestas.sqlite") || process.env.NODE_ENV === "production") {
+  if (!url.startsWith("file:") || dirname(resolve(url.slice(5))) !== resolve("data") || process.env.NODE_ENV === "production") {
     throw new Error("Los datos de ejemplo solo se cargan en la base local.");
   }
   const usuarios = [

@@ -1,6 +1,6 @@
 import { db } from "../lib/db";
 import { hashPin, normalizarNombre } from "../lib/pin";
-import { Rol } from "@prisma/client";
+import { Rol } from "../generated/prisma/client";
 
 async function crearUsuario() {
   const [rol, nombre] = process.argv.slice(2);

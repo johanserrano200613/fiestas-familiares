@@ -1,7 +1,7 @@
 "use client";
 
 import { startTransition, useActionState, useState } from "react";
-import type { Linea, Servicio, Version } from "@prisma/client";
+import type { Linea, Servicio, Version } from "../../generated/prisma/client";
 import { guardarCotizacion } from "./acciones";
 import { calcularTotales, cop, excedeRango, MAX_CANTIDAD, MAX_PRECIO } from "../../lib/formato";
 

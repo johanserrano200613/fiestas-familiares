@@ -1,5 +1,5 @@
 import { parsePhoneNumberFromString } from "libphonenumber-js/max";
-import type { Prisma } from "@prisma/client";
+import type { Prisma } from "../generated/prisma/client";
 import { db } from "./db";
 import { calcularTotales, excedeRango, MAX_CANTIDAD, MAX_PRECIO } from "./formato";
 import { entero, ErrorFormulario, texto } from "./validacion";
