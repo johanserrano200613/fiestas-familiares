@@ -1,4 +1,4 @@
-# Fiestas familiares · Fase 1
+# Serrano’s · Fase 1
 
 Aplicación para cotizar decoración, sonido, luces, flores, fotografía y alquiler. El catálogo, las cotizaciones y sus versiones se guardan en SQLite con Prisma.
 
@@ -33,12 +33,12 @@ Abre [localhost:3000](http://localhost:3000). Los usuarios y precios de abajo so
 | Admin | Admin | 28461937 |
 | Responsable | Sonido | 345678 |
 
-1. Entra como **Tía** y abre **Nueva cotización**. Escribe el teléfono de prueba `300 123 4567` y selecciona la vigencia.
-2. Agrega **Sonido para evento** y cambia el cobrado a **280000**. Aparece el aviso porque en el catálogo de ejemplo el mínimo es **300000**. Agrega **Arreglo floral** para ver cómo se piden los precios faltantes. Agrega una línea libre de transporte para probar un precio sin base.
-3. Guarda el borrador, ábrelo y pulsa **Emitir y generar PDF**. Descarga el PDF y revisa el total, descuento, anticipo solicitado, saldo previsto, vigencia y qué incluye cada línea. El teléfono aparecerá como `+573001234567`.
-4. En **Abrir WhatsApp** comprueba el mensaje prellenado con tu propio número de prueba. Para probar el archivo directo, entra en un celular usando la URL HTTPS del despliegue, pulsa **Compartir PDF** cuando aparezca y elige WhatsApp y el contacto. Si el navegador no comparte archivos, descarga el PDF y adjúntalo manualmente desde el chat abierto con **Abrir WhatsApp**.
+1. Entra como **Tía**. En **Armar**, usa el buscador o los botones de categoría para encontrar los servicios. El total aparece al pie de la pantalla.
+2. Agrega **Sonido para evento**. Prueba los botones **−** y **+** y toca **Editar precio** para cobrar **280000** por unidad. Aparece el aviso porque en el catálogo de ejemplo el mínimo es **300000**. Agrega **Arreglo floral** para ver cómo se piden los precios faltantes. Agrega una línea libre de transporte para probar un precio sin base.
+3. Pulsa **Siguiente**. En **Cerrar**, agrega un nombre y el teléfono de prueba `300 123 4567`. La vigencia se precarga a siete días y se puede cambiar. Prueba un porcentaje de anticipo, guarda el borrador y luego ábrelo desde **Menú → Guardadas** para emitirlo. Descarga el PDF y revisa el total, descuento, anticipo solicitado, saldo previsto, vigencia y qué incluye cada línea. El teléfono aparecerá como `+573001234567`.
+4. En **Compartir por WhatsApp** comprueba el mensaje prellenado con tu propio número de prueba. Para probar el archivo directo, entra en un celular usando la URL HTTPS del despliegue, pulsa **Compartir PDF** cuando aparezca y elige WhatsApp y el contacto. Si el navegador no comparte archivos, descarga el PDF y adjúntalo manualmente desde el chat abierto con **Compartir por WhatsApp**.
 5. Pulsa **Marcar como enviada**, crea una versión nueva y cambia el precio. Emite la nueva e inspecciona ambos PDFs. Vuelve al historial y pulsa **Marcar como aceptada** en la versión que elijas.
-6. Entra como **Admin** y verifica que la base del catálogo quedó igual al cambiar el precio de una cotización. Luego modifica el catálogo y comprueba que los PDFs emitidos mantienen sus montos anteriores. Entra como **Sonido** para verificar que solo abre Mis tareas. Usa **Usuarios** para asignar un PIN temporal de prueba a una cuenta y comprueba que debe cambiarlo al ingresar.
+6. Entra como **Admin**, abre **Menú → Catálogo** y verifica que la base del catálogo quedó igual al cambiar el precio de una cotización. Luego modifica el catálogo y comprueba que los PDFs emitidos mantienen sus montos anteriores. Entra como **Sonido** para verificar que solo abre Mis tareas. Usa **Usuarios** para asignar un PIN temporal de prueba a una cuenta y comprueba que debe cambiarlo al ingresar.
 
 Para ejecutar la prueba automatizada usa una segunda terminal.
 

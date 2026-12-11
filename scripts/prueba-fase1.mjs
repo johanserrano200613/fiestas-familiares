@@ -44,6 +44,11 @@ async function entrar(pagina, nombre, pin) {
 
 const hash = (dato) => createHash("sha256").update(dato).digest("hex");
 const contador = (clave) => sqlite.prepare("SELECT * FROM LimitePin WHERE clave = ?").get(clave);
+async function comprobarAncho(pagina, ancho) {
+  assert.equal(await pagina.evaluate(() => window.innerWidth), ancho);
+  assert.equal(await pagina.evaluate(() => document.documentElement.scrollWidth), ancho);
+}
+
 const errorPin = (pagina) => pagina.getByRole("alert").filter({ hasText: "Los datos son incorrectos" });
 const nuevoContexto = (origen, ip) => navegador.newContext({
   baseURL: origen,
@@ -138,7 +143,7 @@ try {
     executablePath: process.env.CHROMIUM_BIN,
     args: ["--no-sandbox"],
   });
-  const movil = await navegador.newContext({ ...devices["Pixel 7"], baseURL: origen });
+  const movil = await navegador.newContext({ ...devices["Pixel 7"], viewport: { width: 390, height: 844 }, baseURL: origen });
   // Simula el selector del sistema y comprueba el contenido del archivo que recibe.
   await movil.addInitScript(() => {
     Object.defineProperty(navigator, "canShare", { value: (datos) => datos.files?.[0]?.type === "application/pdf" });
@@ -152,47 +157,83 @@ try {
   const pagina = await movil.newPage();
   await pagina.goto("/login");
   await entrar(pagina, "  TÍA ", "123456");
-  await expect(pagina.getByRole("heading", { name: "Hola, Tía" })).toBeVisible();
+  await expect(pagina).toHaveURL(/\/cotizaciones\/nueva$/);
+  await expect(pagina.getByRole("heading", { name: "Nueva cotización" })).toBeVisible();
+  await expect(pagina.getByLabel("Nombre del cliente")).toHaveCount(0);
   await expect(pagina.getByText("Hoy", { exact: true })).toHaveCount(0);
   await expect(pagina.getByText("Cobrar", { exact: true })).toHaveCount(0);
-  await pagina.getByRole("link", { name: "Nueva cotización" }).click();
+  await comprobarAncho(pagina, 390);
+  const siguiente = pagina.getByRole("button", { name: "Siguiente" });
+  assert((await siguiente.boundingBox()).height >= 48);
+  assert.equal(await siguiente.evaluate((boton) => getComputedStyle(boton).fontSize), "16px");
+  await pagina.getByText("Menú", { exact: false }).first().click();
+  await expect(pagina.getByRole("link", { name: "Guardadas" })).toBeVisible();
+  await expect(pagina.getByRole("link", { name: "Catálogo", exact: true })).toHaveCount(0);
+  await pagina.keyboard.press("Escape");
+  await expect(pagina.getByRole("link", { name: "Guardadas" })).toBeHidden();
+
+  await pagina.getByLabel("Buscar servicio").fill("sonido");
+  await pagina.getByRole("button", { name: /Sonido para evento/ }).click();
+  const sonido = pagina.getByRole("article").filter({ hasText: "Sonido para evento" });
+  await sonido.getByRole("button", { name: "Sumar unidad" }).click();
+  await expect(sonido.getByLabel("Cantidad", { exact: true })).toHaveValue("2");
+  await expect(pagina.getByLabel("Total de la cotización")).toHaveText("$ 700.000");
+  await sonido.getByRole("button", { name: "Restar unidad" }).click();
+  await sonido.getByRole("button", { name: /^Editar precio/ }).click();
+  await sonido.getByLabel("Precio unitario cobrado").fill("280000");
+  await sonido.getByRole("button", { name: "Listo" }).click();
+  await expect(pagina.getByRole("status").filter({ hasText: "fuera del rango" })).toBeVisible();
+
+  await pagina.getByLabel("Buscar servicio").fill("");
+  await pagina.getByRole("button", { name: "Flores", exact: true }).click();
+  await pagina.getByRole("button", { name: /Arreglo floral/ }).click();
+  await expect(pagina.getByRole("button", { name: /Sonido para evento/ })).toHaveCount(0);
+  const flores = pagina.getByRole("article").filter({ hasText: "Arreglo floral" });
+  await expect(flores.getByLabel("Precio base acordado para esta cotización")).toHaveValue("");
+  await expect(flores.getByLabel("Precio unitario cobrado")).toHaveValue("");
+  await siguiente.click();
+  await expect(pagina.getByLabel("Nombre del cliente")).toHaveCount(0);
+  await flores.getByLabel("Precio base acordado para esta cotización").fill("90000");
+  await flores.getByLabel("Precio unitario cobrado").fill("95000");
+
+  await pagina.getByRole("button", { name: "Agregar línea libre" }).click();
+  const libre = pagina.getByRole("article").filter({ hasText: "Línea libre 3" });
+  await libre.getByLabel("Descripción").fill("Transporte");
+  await libre.getByLabel("Unidad", { exact: true }).fill("viaje");
+  await libre.getByLabel("Qué incluye").fill("Traslado hasta el salón.");
+  await libre.getByLabel("Precio unitario cobrado").fill("50000");
+  await siguiente.click();
+
+  await expect(pagina.getByLabel("Válida hasta")).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
+  await pagina.getByRole("button", { name: "Guardar borrador" }).click();
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS total FROM Version").get().total, 0);
   await pagina.getByLabel("Nombre del cliente").fill("Cliente de prueba");
   await pagina.getByLabel("Teléfono colombiano").fill("300 123 4567");
   await pagina.getByLabel("Fecha y hora del evento").fill("2027-01-02T15:00");
   await pagina.getByLabel("Lugar del evento").fill("Café Origen");
   await pagina.getByLabel("Válida hasta").fill("2026-12-31");
-  await pagina.getByLabel("Servicio del catálogo").selectOption({ label: "Sonido · Sonido para evento (ejemplo)" });
-  await pagina.getByRole("button", { name: "Agregar servicio", exact: true }).click();
-  await pagina.getByLabel("Precio unitario cobrado").fill("280000");
-  await expect(pagina.getByRole("status").filter({ hasText: "fuera del rango" })).toBeVisible();
-
-  await pagina.getByLabel("Servicio del catálogo").selectOption({ label: "Flores · Arreglo floral (ejemplo)" });
-  await pagina.getByRole("button", { name: "Agregar servicio", exact: true }).click();
-  await expect(pagina.getByLabel("Precio base acordado para esta cotización")).toHaveValue("");
-  await expect(pagina.getByLabel("Precio unitario cobrado").nth(1)).toHaveValue("");
-  await pagina.getByRole("button", { name: "Emitir y generar PDF" }).click();
-  assert.equal(sqlite.prepare("SELECT COUNT(*) AS total FROM Version").get().total, 0);
-  await pagina.getByLabel("Precio base acordado para esta cotización").fill("90000");
-  await pagina.getByLabel("Precio unitario cobrado").nth(1).fill("95000");
-
-  await pagina.getByRole("button", { name: "Agregar línea libre" }).click();
-  await pagina.getByLabel("Descripción").fill("Transporte");
-  await pagina.getByLabel("Unidad", { exact: true }).fill("viaje");
-  await pagina.getByLabel("Qué incluye").fill("Traslado hasta el salón.");
-  await pagina.getByLabel("Precio unitario cobrado").nth(2).fill("50000");
   await pagina.getByLabel("Descuento").fill("10000");
+  await pagina.getByRole("button", { name: "Anticipo del 25 %" }).click();
+  await expect(pagina.getByLabel("Anticipo solicitado")).toHaveValue("103.750");
   await pagina.getByLabel("Anticipo solicitado").fill("100000");
+  await pagina.getByRole("button", { name: "Volver a Armar" }).click();
+  await expect(pagina.getByLabel("Total de la cotización")).toHaveText("$ 415.000");
+  await siguiente.click();
+  await expect(pagina.getByLabel("Nombre del cliente")).toHaveValue("Cliente de prueba");
+  await expect(pagina.getByLabel("Anticipo solicitado")).toHaveValue("100.000");
+  await comprobarAncho(pagina, 390);
 
   await pagina.getByRole("button", { name: "Guardar borrador" }).click();
   await expect(pagina.getByRole("heading", { name: "Cotización #1" })).toBeVisible();
   assert.equal((await pagina.request.get("/cotizaciones/1/pdf")).status(), 404);
+  await siguiente.click();
   await pagina.getByRole("button", { name: "Emitir y generar PDF" }).click();
   await expect(pagina.getByText("Versión 1 · Emitida")).toBeVisible();
   await expect(pagina.getByText("+573001234567")).toBeVisible();
   await expect(pagina.getByText("$ 415.000", { exact: true })).toBeVisible();
   await expect(pagina.getByText("$ 315.000", { exact: true })).toBeVisible();
 
-  const enlace = await pagina.getByRole("link", { name: "Abrir WhatsApp" }).getAttribute("href");
+  const enlace = await pagina.getByRole("link", { name: "Abrir chat de WhatsApp" }).getAttribute("href");
   assert.match(enlace, /^https:\/\/wa\.me\/573001234567\?text=/);
   const respuestaPDF = await pagina.request.get("/cotizaciones/1/pdf");
   assert.equal(respuestaPDF.status(), 200);
@@ -209,33 +250,41 @@ try {
     if (error.code !== "ENOENT") throw error;
     console.log("pdftotext no está instalado. Se verificaron el formato y la firma del PDF.");
   }
-  await pagina.getByRole("button", { name: "Compartir PDF" }).click();
+  await pagina.getByRole("button", { name: "Compartir por WhatsApp" }).click();
   await expect.poll(() => pagina.evaluate(() => window.pdfCompartido)).toEqual({
     archivo: "cotizacion-1-v1.pdf", firma: "%PDF-",
   });
   await pagina.getByRole("button", { name: "Marcar como enviada" }).click();
   await expect(pagina.getByText("Versión 1 · Enviada")).toBeVisible();
 
-  const escritorio = await navegador.newContext({ baseURL: origen });
+  const escritorio = await navegador.newContext({ baseURL: origen, viewport: { width: 820, height: 1180 }, isMobile: true, hasTouch: true });
   await escritorio.addInitScript(() => Object.defineProperty(navigator, "canShare", { value: () => false }));
   const admin = await escritorio.newPage();
   await admin.goto("/login");
   await entrar(admin, "Admin", "28461937");
-  await admin.getByRole("link", { name: "Editar catálogo" }).click();
+  await expect(admin).toHaveURL(/\/cotizaciones\/nueva$/);
+  await comprobarAncho(admin, 820);
+  const catalogo = await admin.getByRole("region", { name: "Agregados a la cotización" }).boundingBox();
+  const buscador = await admin.getByRole("heading", { name: "Servicios del catálogo" }).boundingBox();
+  assert(catalogo.x > buscador.x && Math.abs(catalogo.y - buscador.y) < 48, "El resumen debe quedar al lado del catálogo en tablet");
+  await admin.getByText("Menú", { exact: false }).first().click();
+  await admin.getByRole("link", { name: "Catálogo", exact: true }).click();
   await admin.getByRole("link", { name: "Editar Sonido para evento" }).click();
   await expect(admin.getByLabel("Precio base (COP)")).toHaveValue("350000");
   await admin.getByLabel("Precio base (COP)").fill("390000");
   await admin.getByRole("button", { name: "Guardar servicio" }).click();
-  await expect(admin.getByRole("heading", { name: "Catálogo" })).toBeVisible();
+  await expect(admin.getByRole("heading", { name: "Catálogo de flores y alquiler" })).toBeVisible();
   await admin.goto("/cotizaciones/1");
-  await expect(admin.getByRole("button", { name: "Compartir PDF" })).toHaveCount(0);
-  await expect(admin.getByRole("link", { name: "Abrir WhatsApp" })).toBeVisible();
+  await expect(admin.getByRole("button", { name: "Compartir por WhatsApp" })).toHaveCount(0);
+  await expect(admin.getByRole("link", { name: "Compartir por WhatsApp" })).toBeVisible();
   await expect(admin.getByRole("link", { name: "Descargar PDF" })).toBeVisible();
 
   await pagina.getByRole("button", { name: "Crear nueva versión" }).click();
   await expect(pagina.getByText("Versión 2 · Borrador")).toBeVisible();
   await expect(pagina.getByText("Base unitaria: $ 350.000", { exact: false })).toBeVisible();
+  await pagina.getByRole("button", { name: /^Editar precio/ }).first().click();
   await pagina.getByLabel("Precio unitario cobrado").first().fill("320000");
+  await siguiente.click();
   await pagina.getByRole("button", { name: "Emitir y generar PDF" }).click();
   await expect(pagina.getByText("Versión 2 · Emitida")).toBeVisible();
   await pagina.getByRole("button", { name: "Marcar como enviada" }).click();
@@ -273,6 +322,11 @@ try {
   await expect(segundaPestana.getByText("Versión 2 · Aceptada por el cliente")).toBeVisible();
   assert.deepEqual(historial().map((fila) => [fila.versionId, fila.usuarioId]), [[1, tiaId], [2, adminId]]);
   assert(historial().every((fila) => fila.registradaEn <= Date.now() && fila.registradaEn > Date.now() - 60_000));
+  await admin.getByText("Menú", { exact: false }).first().click();
+  await admin.getByRole("link", { name: "Guardadas", exact: true }).click();
+  await expect(admin.getByRole("heading", { name: "Cotizaciones guardadas" })).toBeVisible();
+  await expect(admin.getByText("Aceptada", { exact: true })).toBeVisible();
+  await comprobarAncho(admin, 820);
 
   const primeraIp = "192.0.2.10";
   const otraIp = "192.0.2.20";
@@ -349,12 +403,12 @@ try {
   await enviarCambio(persona, "527486", "525252");
   await expect(persona.getByRole("alert").filter({ hasText: "patrones repetidos" })).toBeVisible();
   await enviarCambio(persona, "527486", "850429");
-  await expect(persona.getByRole("heading", { name: "Hola, Nueva" })).toBeVisible();
+  await expect(persona.getByRole("heading", { name: "Nueva cotización" })).toBeVisible();
   await otraSesion.goto("/");
   await expect(otraSesion.getByRole("heading", { name: "Inicia sesión" })).toBeVisible();
 
   await persona.goto("/usuarios");
-  await expect(persona.getByRole("heading", { name: "Hola, Nueva" })).toBeVisible();
+  await expect(persona.getByRole("heading", { name: "Nueva cotización" })).toBeVisible();
   await admin.goto("/usuarios");
   const ficha = admin.getByRole("listitem").filter({ has: admin.getByRole("heading", { name: "Nueva" }) });
   await ficha.getByText("Restablecer PIN", { exact: true }).click();
@@ -371,7 +425,7 @@ try {
   await entrar(persona, "Nueva", "953416");
   await expect(persona.getByRole("heading", { name: "Cambiar PIN" })).toBeVisible();
   await enviarCambio(persona, "953416", "716305");
-  await expect(persona.getByRole("heading", { name: "Hola, Nueva" })).toBeVisible();
+  await expect(persona.getByRole("heading", { name: "Nueva cotización" })).toBeVisible();
 
   execFileSync(node, ["scripts/respaldo.mjs", base, copiaRuta], { stdio: "inherit" });
   const restaurada = new DatabaseSync(copiaRuta, { readOnly: true });
