@@ -1,0 +1,21 @@
+[Unit]
+Description=Fiestas familiares
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/var/lib/fiestas
+ConditionPathIsMountPoint=/var/lib/fiestas
+
+[Service]
+Type=simple
+User=fiestas
+Group=fiestas
+WorkingDirectory=/opt/fiestas/app
+Environment=NODE_ENV=production
+EnvironmentFile=/opt/fiestas/app/.env
+ExecStart=/usr/bin/env node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

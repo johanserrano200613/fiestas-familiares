@@ -1,0 +1,11 @@
+[
+  {
+    "name": "eliminar-copias-sqlite-despues-de-30-dias",
+    "action": "DELETE",
+    "target": "objects",
+    "is-enabled": true,
+    "time-amount": 30,
+    "time-unit": "DAYS",
+    "object-name-filter": { "inclusion-prefixes": ["sqlite/"] }
+  }
+]

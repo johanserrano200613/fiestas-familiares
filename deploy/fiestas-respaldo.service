@@ -1,0 +1,16 @@
+[Unit]
+Description=Respaldo de SQLite para Fiestas familiares
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/var/lib/fiestas
+
+[Service]
+Type=oneshot
+User=fiestas
+Group=fiestas
+WorkingDirectory=/opt/fiestas/app
+EnvironmentFile=/etc/fiestas-respaldo.env
+ExecStart=/bin/bash deploy/subir-respaldo.sh
+UMask=0077
+PrivateTmp=true
+NoNewPrivileges=true
