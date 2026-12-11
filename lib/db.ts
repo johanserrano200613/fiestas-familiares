@@ -10,4 +10,4 @@ function conectar() {
 
 const runtime = globalThis as typeof globalThis & { prismaFiestas?: PrismaClient };
 export const db = runtime.prismaFiestas ?? conectar();
-if (process.env.NODE_ENV !== "production") runtime.prismaFiestas = db;
+runtime.prismaFiestas = db;

@@ -14,16 +14,18 @@ enum Rol {
 }
 
 model Usuario {
-  id           Int          @id @default(autoincrement())
-  nombre       String
-  login        String       @unique
-  pinHash      String
-  rol          Rol
-  activo       Boolean      @default(true)
-  sesiones     Sesion[]
-  servicios    Servicio[]
-  cotizaciones Cotizacion[] @relation("Creador")
-  aceptaciones Cotizacion[] @relation("Aceptador")
+  id                    Int                    @id @default(autoincrement())
+  nombre                String
+  login                 String                 @unique
+  pinHash               String
+  rol                   Rol
+  activo                Boolean                @default(true)
+  debeCambiarPin        Boolean                @default(false)
+  historialAceptaciones AceptacionCotizacion[]
+  sesiones              Sesion[]
+  servicios             Servicio[]
+  cotizaciones          Cotizacion[]           @relation("Creador")
+  aceptaciones          Cotizacion[]           @relation("Aceptador")
 }
 
 model Sesion {
@@ -35,11 +37,14 @@ model Sesion {
   @@index([usuarioId])
 }
 
-model IntentosPin {
-  clave        String @id
-  intentos     Int
-  ventanaHasta Int
-  bloqueoHasta Int?
+model LimitePin {
+  clave           String @id
+  fallos          String
+  bloqueadoHasta  Int
+  nivel           Int
+  reiniciaNivelEn Int
+
+  @@index([reiniciaNivelEn])
 }
 
 model Servicio {
@@ -59,35 +64,37 @@ model Servicio {
 }
 
 model Cotizacion {
-  id                Int       @id @default(autoincrement())
-  creada            DateTime  @default(now())
-  creadorId         Int
-  creador           Usuario   @relation("Creador", fields: [creadorId], references: [id])
-  versionAceptadaId Int?      @unique
-  versionAceptada   Version?  @relation("Aceptada", fields: [versionAceptadaId], references: [id])
-  aceptadaEn        DateTime?
-  aceptadaPorId     Int?
-  aceptadaPor       Usuario?  @relation("Aceptador", fields: [aceptadaPorId], references: [id])
-  versiones         Version[] @relation("Versiones")
+  id                    Int                    @id @default(autoincrement())
+  creada                DateTime               @default(now())
+  creadorId             Int
+  creador               Usuario                @relation("Creador", fields: [creadorId], references: [id])
+  versionAceptadaId     Int?                   @unique
+  versionAceptada       Version?               @relation("Aceptada", fields: [versionAceptadaId], references: [id])
+  aceptadaEn            DateTime?
+  aceptadaPorId         Int?
+  aceptadaPor           Usuario?               @relation("Aceptador", fields: [aceptadaPorId], references: [id])
+  versiones             Version[]              @relation("Versiones")
+  historialAceptaciones AceptacionCotizacion[]
 }
 
 model Version {
-  id           Int         @id @default(autoincrement())
-  cotizacionId Int
-  cotizacion   Cotizacion  @relation("Versiones", fields: [cotizacionId], references: [id])
-  aceptadaPor  Cotizacion? @relation("Aceptada")
-  numero       Int
-  cliente      String
-  telefono     String
-  fechaEvento  String?
-  lugar        String
-  vigencia     String
-  descuento    Int
-  anticipo     Int
-  emitida      DateTime?
-  enviada      DateTime?
-  revision     Int         @default(0)
-  lineas       Linea[]
+  id                    Int                    @id @default(autoincrement())
+  cotizacionId          Int
+  cotizacion            Cotizacion             @relation("Versiones", fields: [cotizacionId], references: [id])
+  aceptadaPor           Cotizacion?            @relation("Aceptada")
+  numero                Int
+  cliente               String
+  telefono              String
+  fechaEvento           String?
+  lugar                 String
+  vigencia              String
+  descuento             Int
+  anticipo              Int
+  emitida               DateTime?
+  enviada               DateTime?
+  revision              Int                    @default(0)
+  lineas                Linea[]
+  historialAceptaciones AceptacionCotizacion[]
 
   @@unique([cotizacionId, numero])
 }
@@ -112,4 +119,17 @@ model Linea {
   fueraDeRango  Boolean   @map("fuera_de_rango")
 
   @@unique([versionId, orden])
+}
+
+model AceptacionCotizacion {
+  id           Int        @id @default(autoincrement())
+  cotizacionId Int
+  cotizacion   Cotizacion @relation(fields: [cotizacionId], references: [id])
+  versionId    Int
+  version      Version    @relation(fields: [versionId], references: [id])
+  usuarioId    Int?
+  usuario      Usuario?   @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+  registradaEn DateTime?
+
+  @@index([cotizacionId, id])
 }

@@ -1,6 +1,7 @@
 import { dirname, resolve } from "node:path";
 import { db } from "../lib/db";
-import { hashPin, normalizarNombre } from "../lib/pin";
+import { PIN_ADMIN_DEMO_ANTERIOR, PIN_DEMO } from "../lib/pin-politica";
+import { hashPin, normalizarNombre, validarPin } from "../lib/pin";
 import type { Rol } from "../generated/prisma/client";
 
 async function cargarDemo() {
@@ -9,16 +10,28 @@ async function cargarDemo() {
     throw new Error("Los datos de ejemplo solo se cargan en la base local.");
   }
   const usuarios = [
-    { nombre: "Tía", pin: "123456", rol: "TIA" },
-    { nombre: "Admin", pin: "234567", rol: "ADMIN" },
-    { nombre: "Sonido", pin: "345678", rol: "RESPONSABLE" },
+    { nombre: "Tía", pin: PIN_DEMO.tia, rol: "TIA" },
+    { nombre: "Admin", pin: PIN_DEMO.admin, rol: "ADMIN" },
+    { nombre: "Sonido", pin: PIN_DEMO.sonido, rol: "RESPONSABLE" },
   ] as const satisfies ReadonlyArray<{ nombre: string; pin: string; rol: Rol }>;
   for (const { nombre, pin, rol } of usuarios) {
     const login = normalizarNombre(nombre);
-    await db.usuario.upsert({
-      where: { login }, update: {},
-      create: { login, nombre, pinHash: await hashPin(pin), rol },
-    });
+    const existente = await db.usuario.findUnique({ where: { login } });
+    if (!existente) {
+      await db.usuario.create({ data: { login, nombre, pinHash: await hashPin(pin), rol } });
+      continue;
+    }
+    // Reactiva solo las cuentas de ejemplo cuyo PIN sigue siendo el conocido.
+    const pinAnterior = rol === "ADMIN" ? PIN_ADMIN_DEMO_ANTERIOR : pin;
+    if (existente.rol !== rol) continue;
+    const tienePinDemo = await validarPin(pin, existente.pinHash);
+    if (tienePinDemo && !existente.debeCambiarPin) continue;
+    if (tienePinDemo || (pinAnterior !== pin && await validarPin(pinAnterior, existente.pinHash))) {
+      await db.usuario.update({
+        where: { id: existente.id },
+        data: { pinHash: await hashPin(pin), debeCambiarPin: false },
+      });
+    }
   }
   const sonido = await db.usuario.findUniqueOrThrow({ where: { login: "sonido" } });
   const servicios = [

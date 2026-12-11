@@ -2,10 +2,11 @@
 
 import { redirect } from "next/navigation";
 import { entrar, salir } from "../../lib/auth";
+import { ERROR_ACCESO_PIN } from "../../lib/limite-pin";
 
 export async function iniciarSesion(_estado: string, form: FormData) {
   if (await entrar(String(form.get("nombre") ?? ""), String(form.get("pin") ?? ""))) redirect("/");
-  return "Nombre o PIN incorrecto, o acceso bloqueado. Después de 5 intentos fallidos, espera 15 minutos.";
+  return ERROR_ACCESO_PIN;
 }
 
 export async function cerrarSesion() {

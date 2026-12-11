@@ -16,8 +16,11 @@ export default async function Layout({ children }: { children: React.ReactNode }
       <body>
         <header className="border-b border-stone-200 bg-white/80">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-8">
-            <Link href="/" className="text-lg font-semibold tracking-tight">Fiestas familiares</Link>
-            {usuario && <form action={cerrarSesion}><button className="secundario">Cerrar sesión</button></form>}
+            <Link href={usuario?.debeCambiarPin ? "/cambiar-pin" : "/"} className="text-lg font-semibold tracking-tight">Fiestas familiares</Link>
+            {usuario && <div className="flex items-center gap-3">
+              {!usuario.debeCambiarPin && <Link href="/cambiar-pin" className="enlace text-sm">Cambiar PIN</Link>}
+              <form action={cerrarSesion}><button className="secundario">Cerrar sesión</button></form>
+            </div>}
           </div>
         </header>
         <main className="mx-auto max-w-5xl px-4 py-7 sm:px-8 sm:py-10">{children}</main>

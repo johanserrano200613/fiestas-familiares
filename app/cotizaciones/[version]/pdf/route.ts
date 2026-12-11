@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 export async function GET(_request: Request, { params }: { params: Promise<{ version: string }> }) {
   const usuario = await usuarioActual();
   if (!usuario) return new Response("Inicia sesión para abrir esta cotización.", { status: 401 });
-  if (usuario.rol === "RESPONSABLE") return new Response("Acceso restringido.", { status: 403 });
+  if (usuario.debeCambiarPin || usuario.rol === "RESPONSABLE") return new Response("Acceso restringido.", { status: 403 });
 
   const id = numeroId((await params).version);
   const version = id === null ? null : await db.version.findFirst({
