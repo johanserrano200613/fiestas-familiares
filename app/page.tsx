@@ -10,7 +10,7 @@ export default async function Inicio() {
     <section className="space-y-5">
       <h1 className="titulo">Hola, {usuario.nombre}</h1>
       <div className="grid max-w-xl gap-3">
-        <Link href="/cotizaciones" className="boton min-h-20 text-xl">Nueva cotización</Link>
+        <Link href="/cotizaciones/nueva" className="boton min-h-20 text-xl">Nueva cotización</Link>
         {usuario.rol === "ADMIN" && <Link href="/catalogo" className="secundario min-h-16 text-lg">Editar catálogo</Link>}
       </div>
     </section>

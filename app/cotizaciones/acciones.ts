@@ -1,0 +1,100 @@
+"use server";
+
+import { Prisma } from "@prisma/client";
+import { revalidatePath } from "next/cache";
+import { notFound, redirect } from "next/navigation";
+import { exigirRol } from "../../lib/auth";
+import { incluirVersion, leerCotizacion } from "../../lib/cotizacion";
+import { db } from "../../lib/db";
+import { ErrorFormulario } from "../../lib/validacion";
+
+export async function guardarCotizacion(id: number | null, revision: number, _error: string, form: FormData) {
+  const usuario = await exigirRol("TIA", "ADMIN");
+  const anterior = id === null ? null : await db.version.findUnique({ where: { id }, include: incluirVersion });
+  if (id !== null && !anterior) notFound();
+  if (anterior?.emitida || (anterior && anterior.revision !== revision)) {
+    return "Esta versión cambió. Recarga la página para ver la versión actual.";
+  }
+
+  let versionId: number;
+  try {
+    const { cabecera, lineas } = await leerCotizacion(form, anterior);
+    const emitida = form.get("operacion") === "emitir" ? new Date() : null;
+
+    if (anterior) {
+      // Borrar y reponer líneas es una sola operación. La revisión evita sobrescribir otro guardado.
+      const version = await db.version.update({
+        where: { id: anterior.id, revision, emitida: null },
+        data: { ...cabecera, emitida, revision: { increment: 1 }, lineas: { deleteMany: {}, create: lineas } },
+      });
+      versionId = version.id;
+    } else {
+      const cotizacion = await db.cotizacion.create({
+        data: { creadorId: usuario.id, versiones: { create: { ...cabecera, numero: 1, emitida, lineas: { create: lineas } } } },
+        select: { versiones: { select: { id: true } } },
+      });
+      versionId = cotizacion.versiones[0].id;
+    }
+  } catch (error) {
+    if (error instanceof ErrorFormulario) return error.message;
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      return "Los datos cambiaron mientras editabas. Recarga la página e inténtalo de nuevo.";
+    }
+    throw error;
+  }
+  revalidatePath("/cotizaciones");
+  redirect(`/cotizaciones/${versionId}`);
+}
+
+export async function crearVersion(id: number) {
+  await exigirRol("TIA", "ADMIN");
+  const origen = await db.version.findUnique({ where: { id }, include: incluirVersion });
+  if (!origen?.emitida) notFound();
+  const ultima = origen.cotizacion.versiones[0];
+  if (!ultima.emitida || ultima.id !== id) redirect(`/cotizaciones/${ultima.id}`);
+
+  const { cliente, telefono, fechaEvento, lugar, vigencia, descuento, anticipo } = origen;
+  let versionId: number;
+  try {
+    const nueva = await db.version.create({
+      data: {
+        cotizacionId: origen.cotizacionId, numero: origen.numero + 1,
+        cliente, telefono, fechaEvento, lugar, vigencia, descuento, anticipo,
+        lineas: { createMany: { data: origen.lineas.map(({ id: _id, versionId: _version, ...linea }) => linea) } },
+      },
+    });
+    versionId = nueva.id;
+  } catch (error) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
+    const existente = await db.version.findFirstOrThrow({
+      where: { cotizacionId: origen.cotizacionId }, orderBy: { numero: "desc" },
+    });
+    versionId = existente.id;
+  }
+  revalidatePath("/cotizaciones");
+  redirect(`/cotizaciones/${versionId}`);
+}
+
+export async function marcarEnviada(id: number) {
+  await exigirRol("TIA", "ADMIN");
+  await db.version.updateMany({
+    where: { id, emitida: { not: null }, enviada: null },
+    data: { enviada: new Date() },
+  });
+  revalidatePath("/cotizaciones");
+  revalidatePath(`/cotizaciones/${id}`);
+}
+
+export async function marcarAceptada(id: number) {
+  const usuario = await exigirRol("TIA", "ADMIN");
+  const version = await db.version.findFirst({
+    where: { id, enviada: { not: null } }, select: { cotizacionId: true },
+  });
+  if (!version) notFound();
+  await db.cotizacion.updateMany({
+    where: { id: version.cotizacionId, OR: [{ versionAceptadaId: null }, { versionAceptadaId: { not: id } }] },
+    data: { versionAceptadaId: id, aceptadaEn: new Date(), aceptadaPorId: usuario.id },
+  });
+  revalidatePath("/cotizaciones");
+  revalidatePath("/cotizaciones/[version]", "page");
+}
