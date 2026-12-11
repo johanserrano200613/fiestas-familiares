@@ -17,7 +17,7 @@ export default async function EditarServicio({ params }: { params: Promise<{ ser
   });
   return (
     <section className="max-w-2xl space-y-5">
-      <Link href="/catalogo" className="enlace">Volver al catálogo</Link>
+      <Link href="/catalogo" className="enlace inline-flex min-h-12 items-center">Volver al catálogo</Link>
       <h1 className="titulo">{servicio ? "Editar servicio" : "Agregar servicio"}</h1>
       <FormularioServicio servicio={servicio} responsables={responsables} />
     </section>

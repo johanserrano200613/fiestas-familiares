@@ -40,16 +40,17 @@ export function CompartirPDF({ url, archivo, telefono, mensaje }: {
   const whatsapp = `https://wa.me/${telefono.slice(1)}?text=${encodeURIComponent(mensaje)}`;
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-2">
-        {pdf && <button className="boton" onClick={compartir}>Compartir PDF</button>}
+      <div className="grid gap-2 sm:flex sm:flex-wrap">
+        {pdf
+          ? <button className="boton min-h-14" onClick={compartir}>Compartir por WhatsApp</button>
+          : <a className="boton min-h-14" href={whatsapp} target="_blank" rel="noopener noreferrer">Compartir por WhatsApp</a>}
         <a className="secundario" href={url} download>Descargar PDF</a>
-        <a className="secundario" href={whatsapp} target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a>
+        {pdf && <a className="secundario" href={whatsapp} target="_blank" rel="noopener noreferrer">Abrir chat de WhatsApp</a>}
       </div>
-      {error && <p className="aviso" role="status">No se pudo compartir el archivo. Descárgalo y adjúntalo en WhatsApp.</p>}
-      <p className="text-sm text-stone-600">
-        {pdf ? "Al compartir el PDF, elige WhatsApp y selecciona el cliente. " : ""}
-        Si usas Abrir WhatsApp, adjunta el PDF descargado.
-      </p>
+      {error && <p className="aviso" role="status">No se pudo compartir el archivo. Descárgalo y adjúntalo en el chat.</p>}
+      <p className="text-piedra">{pdf
+        ? "Elige WhatsApp en el menú del teléfono para enviar el PDF."
+        : "Descarga el PDF y adjúntalo en el chat de WhatsApp."}</p>
     </div>
   );
 }
