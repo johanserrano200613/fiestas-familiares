@@ -1,0 +1,115 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum Rol {
+  TIA
+  RESPONSABLE
+  ADMIN
+}
+
+model Usuario {
+  id           Int          @id @default(autoincrement())
+  nombre       String
+  login        String       @unique
+  pinHash      String
+  rol          Rol
+  activo       Boolean      @default(true)
+  sesiones     Sesion[]
+  servicios    Servicio[]
+  cotizaciones Cotizacion[] @relation("Creador")
+  aceptaciones Cotizacion[] @relation("Aceptador")
+}
+
+model Sesion {
+  tokenHash String   @id
+  usuarioId Int
+  usuario   Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  vence     DateTime
+
+  @@index([usuarioId])
+}
+
+model IntentosPin {
+  clave        String @id
+  intentos     Int
+  ventanaHasta Int
+  bloqueoHasta Int?
+}
+
+model Servicio {
+  id            Int      @id @default(autoincrement())
+  nombre        String
+  categoria     String
+  unidad        String
+  precioBase    Int?
+  minimo        Int?
+  maximo        Int?
+  incluye       String
+  responsableId Int?
+  responsable   Usuario? @relation(fields: [responsableId], references: [id])
+  activo        Boolean  @default(true)
+  ejemplo       Boolean  @default(false)
+  lineas        Linea[]
+}
+
+model Cotizacion {
+  id                Int       @id @default(autoincrement())
+  creada            DateTime  @default(now())
+  creadorId         Int
+  creador           Usuario   @relation("Creador", fields: [creadorId], references: [id])
+  versionAceptadaId Int?      @unique
+  versionAceptada   Version?  @relation("Aceptada", fields: [versionAceptadaId], references: [id])
+  aceptadaEn        DateTime?
+  aceptadaPorId     Int?
+  aceptadaPor       Usuario?  @relation("Aceptador", fields: [aceptadaPorId], references: [id])
+  versiones         Version[] @relation("Versiones")
+}
+
+model Version {
+  id           Int         @id @default(autoincrement())
+  cotizacionId Int
+  cotizacion   Cotizacion  @relation("Versiones", fields: [cotizacionId], references: [id])
+  aceptadaPor  Cotizacion? @relation("Aceptada")
+  numero       Int
+  cliente      String
+  telefono     String
+  fechaEvento  String?
+  lugar        String
+  vigencia     String
+  descuento    Int
+  anticipo     Int
+  emitida      DateTime?
+  enviada      DateTime?
+  revision     Int         @default(0)
+  lineas       Linea[]
+
+  @@unique([cotizacionId, numero])
+}
+
+model Linea {
+  id            Int       @id @default(autoincrement())
+  versionId     Int
+  version       Version   @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  orden         Int
+  servicioId    Int?
+  servicio      Servicio? @relation(fields: [servicioId], references: [id])
+  descripcion   String
+  unidad        String
+  incluye       String
+  responsableId Int?
+  responsable   String?
+  cantidad      Int
+  precioBase    Int?
+  precioCobrado Int
+  minimo        Int?
+  maximo        Int?
+  fueraDeRango  Boolean   @map("fuera_de_rango")
+
+  @@unique([versionId, orden])
+}

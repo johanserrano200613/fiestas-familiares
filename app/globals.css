@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+@theme {
+  --color-crema: #f8f4ec;
+  --color-tinta: #24382e;
+  --color-musgo: #29523c;
+}
+
+@layer base {
+  body { @apply min-h-screen bg-crema text-tinta antialiased; }
+  input:not([type=checkbox]), select, textarea {
+    @apply mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base;
+  }
+  label { @apply block text-sm font-medium; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-musgo; }
+  button:not(:disabled) { @apply cursor-pointer; }
+}
+@layer components {
+  .panel { @apply rounded-2xl border border-stone-200 bg-white p-4 sm:p-6; }
+  .boton { @apply inline-flex min-h-11 items-center justify-center rounded-lg bg-musgo px-4 py-2 font-semibold text-white hover:bg-tinta disabled:opacity-50; }
+  .secundario { @apply inline-flex min-h-11 items-center justify-center rounded-lg border border-stone-300 bg-white px-4 py-2 font-semibold text-tinta hover:bg-stone-50; }
+  .enlace { @apply font-semibold text-musgo underline underline-offset-4; }
+  .titulo { @apply text-3xl font-semibold tracking-tight sm:text-4xl; }
+  .aviso { @apply rounded-lg bg-amber-50 p-3 text-sm text-amber-950; }
+  .error { @apply rounded-lg bg-red-50 p-3 text-sm text-red-900; }
+}
