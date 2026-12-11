@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
-import { mkdir, writeFile, rm } from "node:fs/promises";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { once } from "node:events";
 import { resolve } from "node:path";
@@ -11,11 +12,25 @@ import { chromium, devices, expect } from "@playwright/test";
 const base = resolve("data", `prueba-${process.pid}.sqlite`);
 const pdfRuta = base + ".pdf";
 const copiaRuta = base + ".copia";
-const env = { ...process.env, DATABASE_URL: "file:" + base, NEXT_TELEMETRY_DISABLED: "1" };
+const baseAnterior = base + ".anterior";
+const env = {
+  ...process.env,
+  DATABASE_URL: "file:" + base,
+  NEXT_TELEMETRY_DISABLED: "1",
+  // Simula el encabezado que sobrescribe el proxy de confianza en producción.
+  FIESTAS_PROXY_CONFIABLE: "1",
+};
 const node = process.execPath;
 let servidor;
 let navegador;
 let sqlite;
+
+async function esperarFormulario(pagina, nombre, valor) {
+  await expect.poll(() => pagina.evaluate(({ nombre, valor }) => {
+    const campo = document.querySelector(`input[name="${nombre}"]`);
+    return campo === null || campo.value !== valor;
+  }, { nombre, valor })).toBe(true);
+}
 
 async function entrar(pagina, nombre, pin) {
   await pagina.getByLabel("Nombre", { exact: true }).fill(nombre);
@@ -24,6 +39,69 @@ async function entrar(pagina, nombre, pin) {
     pagina.waitForResponse((respuesta) => respuesta.request().method() === "POST" && new URL(respuesta.url()).pathname === "/login"),
     pagina.getByRole("button", { name: "Entrar" }).click(),
   ]);
+  await esperarFormulario(pagina, "pin", pin);
+}
+
+const hash = (dato) => createHash("sha256").update(dato).digest("hex");
+const contador = (clave) => sqlite.prepare("SELECT * FROM LimitePin WHERE clave = ?").get(clave);
+const errorPin = (pagina) => pagina.getByRole("alert").filter({ hasText: "Los datos son incorrectos" });
+const nuevoContexto = (origen, ip) => navegador.newContext({
+  baseURL: origen,
+  extraHTTPHeaders: ip ? { "x-fiestas-ip": ip } : {},
+});
+
+function comprobarBloqueo(clave, minutos) {
+  const registro = contador(clave);
+  assert(registro, "Falta el contador " + clave);
+  const restante = registro.bloqueadoHasta - Math.floor(Date.now() / 1000);
+  assert(restante <= minutos * 60 && restante >= minutos * 60 - 4, `Se esperaban ${minutos} minutos, quedaron ${restante} segundos`);
+}
+
+function cargarCuenta(rol, nombre, pin) {
+  return spawnSync(node, ["--import", "tsx", "scripts/usuario.ts", rol, nombre], {
+    env: { ...env, USUARIO_PIN: pin }, encoding: "utf8",
+  });
+}
+
+async function enviarCambio(pagina, actual, nuevo) {
+  await pagina.getByLabel("PIN actual", { exact: true }).fill(actual);
+  await pagina.getByLabel("PIN nuevo", { exact: true }).fill(nuevo);
+  await pagina.getByLabel("Repite el PIN nuevo").fill(nuevo);
+  await Promise.all([
+    pagina.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/cambiar-pin"),
+    pagina.getByRole("button", { name: "Guardar PIN", exact: true }).click(),
+  ]);
+  await esperarFormulario(pagina, "actual", actual);
+}
+
+async function probarMigraciones() {
+  const anterior = new DatabaseSync(baseAnterior);
+  try {
+    const rutas = [
+      "202612110001_fase_1_base", "202612110002_pin_seguro", "202612110003_historial_aceptaciones",
+    ];
+    const [original, seguridad, historial] = await Promise.all(rutas.map((ruta) =>
+      readFile(`prisma/migrations/${ruta}/migration.sql`, "utf8"),
+    ));
+    anterior.exec(original);
+    anterior.exec(`
+      INSERT INTO Usuario (id, nombre, login, pinHash, rol) VALUES (1, 'Demo', 'demo', 'demo', 'TIA');
+      INSERT INTO Sesion (tokenHash, usuarioId, vence) VALUES ('temporal', 1, 1900000000000);
+      INSERT INTO Cotizacion (id, creadorId) VALUES (1, 1);
+      INSERT INTO Version (id, cotizacionId, numero, cliente, telefono, lugar, vigencia, descuento, anticipo, emitida, enviada)
+        VALUES (3, 1, 1, 'Demo', '+573001234567', '', '2030-01-01', 0, 0, 1797000000000, 1797000000000);
+      UPDATE Cotizacion SET versionAceptadaId = 3, aceptadaPorId = 1, aceptadaEn = 1797000000000 WHERE id = 1;
+    `);
+    anterior.exec(seguridad);
+    anterior.exec(historial);
+    assert.equal(anterior.prepare("SELECT debeCambiarPin FROM Usuario").get().debeCambiarPin, 1);
+    assert.equal(anterior.prepare("SELECT COUNT(*) AS total FROM Sesion").get().total, 0);
+    assert.deepEqual(Object.values(anterior.prepare(
+      "SELECT versionId, usuarioId, registradaEn FROM AceptacionCotizacion",
+    ).get()), [3, 1, 1797000000000]);
+  } finally {
+    anterior.close();
+  }
 }
 
 try {
@@ -32,6 +110,14 @@ try {
   execFileSync(node, ["node_modules/prisma/build/index.js", "migrate", "deploy"], { env, stdio: "inherit" });
   execFileSync(node, ["--import", "tsx", "scripts/demo.ts"], { env, stdio: "inherit" });
   sqlite = new DatabaseSync(base);
+  await probarMigraciones();
+  for (const [rol, pin] of [
+    ["TIA", "111111"], ["TIA", "121212"], ["TIA", "123456"], ["TIA", "654321"],
+    ["TIA", "012345"], ["TIA", "345678"], ["TIA", "28461937"], ["TIA", "234567"], ["ADMIN", "7428591"],
+  ]) assert.notEqual(cargarCuenta(rol, "Rechazada", pin).status, 0, "El CLI aceptó un PIN inválido");
+  assert.equal(cargarCuenta("TIA", "Nueva", "527486").status, 0);
+  assert.equal(cargarCuenta("ADMIN", "Operadora", "74152869").status, 0);
+  assert.equal(sqlite.prepare("SELECT debeCambiarPin FROM Usuario WHERE login = 'nueva'").get().debeCambiarPin, 1);
 
   const temporal = createServer().listen(0, "127.0.0.1");
   await once(temporal, "listening");
@@ -134,7 +220,7 @@ try {
   await escritorio.addInitScript(() => Object.defineProperty(navigator, "canShare", { value: () => false }));
   const admin = await escritorio.newPage();
   await admin.goto("/login");
-  await entrar(admin, "Admin", "234567");
+  await entrar(admin, "Admin", "28461937");
   await admin.getByRole("link", { name: "Editar catálogo" }).click();
   await admin.getByRole("link", { name: "Editar Sonido para evento" }).click();
   await expect(admin.getByLabel("Precio base (COP)")).toHaveValue("350000");
@@ -166,30 +252,133 @@ try {
   assert.equal(sqlite.prepare("SELECT precioCobrado FROM Linea WHERE versionId = 2 AND orden = 0").get().precioCobrado, 320000);
   assert.equal(sqlite.prepare("SELECT precioBase FROM Servicio WHERE nombre = 'Sonido para evento'").get().precioBase, 390000);
 
-  const tercero = await navegador.newContext({ baseURL: origen });
-  const responsable = await tercero.newPage();
-  assert.equal((await responsable.request.get("/cotizaciones/1/pdf")).status(), 401);
-  await responsable.goto("/login");
-  for (let i = 0; i < 5; i++) {
-    await entrar(responsable, "Sonido", "000000");
-    await expect(responsable.getByRole("alert").filter({ hasText: "Nombre o PIN incorrecto" })).toContainText("15 minutos");
+  await expect(pagina.getByRole("heading", { name: "Historial de aceptaciones" })).toBeVisible();
+  const historial = () => sqlite.prepare("SELECT versionId, usuarioId, registradaEn FROM AceptacionCotizacion ORDER BY id").all();
+  const tiaId = sqlite.prepare("SELECT id FROM Usuario WHERE login = 'tía'").get().id;
+  const adminId = sqlite.prepare("SELECT id FROM Usuario WHERE login = 'admin'").get().id;
+  assert.deepEqual(historial().map((fila) => [fila.versionId, fila.usuarioId]), [[1, tiaId]]);
+  const segundaPestana = await movil.newPage();
+  await segundaPestana.goto("/cotizaciones/2");
+  await segundaPestana.getByRole("button", { name: "Marcar como aceptada" }).click();
+  await expect(segundaPestana.getByText("¿Reemplazar la versión 1 por la versión 2?")).toBeVisible();
+  await admin.goto("/cotizaciones/2");
+  await admin.getByRole("button", { name: "Marcar como aceptada" }).click();
+  await expect(admin.getByText("¿Reemplazar la versión 1 por la versión 2?")).toBeVisible();
+  await admin.getByRole("button", { name: "Cancelar", exact: true }).click();
+  assert.equal(historial().length, 1);
+  await admin.getByRole("button", { name: "Marcar como aceptada" }).click();
+  await admin.getByRole("button", { name: "Confirmar cambio" }).click();
+  await expect(admin.getByText("Versión 2 · Aceptada por el cliente")).toBeVisible();
+  await segundaPestana.getByRole("button", { name: "Confirmar cambio" }).click();
+  await expect(segundaPestana.getByText("Versión 2 · Aceptada por el cliente")).toBeVisible();
+  assert.deepEqual(historial().map((fila) => [fila.versionId, fila.usuarioId]), [[1, tiaId], [2, adminId]]);
+  assert(historial().every((fila) => fila.registradaEn <= Date.now() && fila.registradaEn > Date.now() - 60_000));
+
+  const primeraIp = "192.0.2.10";
+  const otraIp = "192.0.2.20";
+  const bloqueada = await (await nuevoContexto(origen, primeraIp)).newPage();
+  const alterna = await (await nuevoContexto(origen, otraIp)).newPage();
+  const clavePareja = "pareja:" + hash("sonido") + ":" + hash(primeraIp);
+  assert.equal((await bloqueada.request.get("/cotizaciones/1/pdf")).status(), 401);
+  await bloqueada.goto("/login");
+  for (const minutos of [5, 15, 60]) {
+    for (let i = 0; i < 5; i++) {
+      await entrar(bloqueada, "Sonido", "000000");
+      await expect(errorPin(bloqueada)).toBeVisible();
+    }
+    comprobarBloqueo(clavePareja, minutos);
+    await entrar(bloqueada, "Sonido", "345678");
+    await expect(errorPin(bloqueada)).toBeVisible();
+    if (minutos === 5) {
+      await alterna.goto("/login");
+      await entrar(alterna, "Sonido", "345678");
+      await expect(alterna.getByRole("heading", { name: "Mis tareas" })).toBeVisible();
+    }
+    // Simula el vencimiento sin esperar una hora en la prueba.
+    sqlite.prepare("UPDATE LimitePin SET bloqueadoHasta = 1 WHERE clave = ?").run(clavePareja);
   }
-  await entrar(responsable, "Sonido", "345678");
-  await expect(responsable.getByRole("alert").filter({ hasText: "Nombre o PIN incorrecto" })).toContainText("bloqueado");
-  assert(sqlite.prepare("SELECT bloqueoHasta FROM IntentosPin WHERE clave = 'sonido'").get().bloqueoHasta > Date.now() / 1000);
-  sqlite.exec("UPDATE IntentosPin SET bloqueoHasta = 1, ventanaHasta = 1 WHERE clave = 'sonido'");
-  await entrar(responsable, "Sonido", "345678");
-  await expect(responsable.getByRole("heading", { name: "Mis tareas" })).toBeVisible();
-  assert.equal((await responsable.request.get("/cotizaciones/1/pdf")).status(), 403);
-  await responsable.goto("/catalogo");
-  await expect(responsable.getByRole("heading", { name: "Mis tareas" })).toBeVisible();
+  await entrar(bloqueada, "Sonido", "345678");
+  await expect(bloqueada.getByRole("heading", { name: "Mis tareas" })).toBeVisible();
+  assert.equal((await bloqueada.request.get("/cotizaciones/1/pdf")).status(), 403);
+  await bloqueada.goto("/catalogo");
+  await expect(bloqueada.getByRole("heading", { name: "Mis tareas" })).toBeVisible();
+
+  const ipSaturada = "192.0.2.30";
+  const intentosIp = await (await nuevoContexto(origen, ipSaturada)).newPage();
+  await intentosIp.goto("/login");
+  for (let i = 0; i < 20; i++) await entrar(intentosIp, "Inexistente " + i, "000000");
+  comprobarBloqueo("ip:" + hash(ipSaturada), 5);
+  await entrar(intentosIp, "Tía", "123456");
+  await expect(errorPin(intentosIp)).toBeVisible();
+
+  const sinIp = await (await nuevoContexto(origen)).newPage();
+  const invalida = await (await nuevoContexto(origen, "no es una IP")).newPage();
+  await sinIp.goto("/login");
+  await invalida.goto("/login");
+  const ipAntes = sqlite.prepare("SELECT COUNT(*) AS total FROM LimitePin WHERE clave LIKE 'ip:%' OR clave LIKE 'pareja:%'").get().total;
+  for (let i = 0; i < 30; i++) await entrar(i % 2 ? invalida : sinIp, "Operadora", "000000");
+  comprobarBloqueo("cuenta:" + hash("operadora"), 5);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS total FROM LimitePin WHERE clave LIKE 'ip:%' OR clave LIKE 'pareja:%'").get().total, ipAntes);
+  await entrar(sinIp, "Operadora", "74152869");
+  await expect(errorPin(sinIp)).toBeVisible();
+  // El tope por cuenta, a diferencia del límite por pareja, se aplica desde otra IP.
+  const otraCuenta = await (await nuevoContexto(origen, "192.0.2.40")).newPage();
+  await otraCuenta.goto("/login");
+  await entrar(otraCuenta, "Operadora", "74152869");
+  await expect(errorPin(otraCuenta)).toBeVisible();
+
+  const persona = await (await nuevoContexto(origen, "192.0.2.50")).newPage();
+  const otraSesion = await (await nuevoContexto(origen, "192.0.2.51")).newPage();
+  for (const sesion of [persona, otraSesion]) {
+    await sesion.goto("/login");
+    await entrar(sesion, "Nueva", "527486");
+    await expect(sesion.getByRole("heading", { name: "Cambiar PIN" })).toBeVisible();
+  }
+  await persona.goto("/cotizaciones/nueva");
+  await expect(persona).toHaveURL(/\/cambiar-pin$/);
+  assert.equal((await persona.request.get("/cotizaciones/1/pdf")).status(), 403);
+  for (let i = 0; i < 5; i++) {
+    await enviarCambio(persona, "000000", "850429");
+    await expect(errorPin(persona)).toBeVisible();
+  }
+  const claveCambio = "pareja:" + hash("nueva") + ":" + hash("192.0.2.50");
+  comprobarBloqueo(claveCambio, 5);
+  await enviarCambio(persona, "527486", "850429");
+  await expect(errorPin(persona)).toBeVisible();
+  sqlite.prepare("UPDATE LimitePin SET bloqueadoHasta = 1 WHERE clave = ?").run(claveCambio);
+  await enviarCambio(persona, "527486", "525252");
+  await expect(persona.getByRole("alert").filter({ hasText: "patrones repetidos" })).toBeVisible();
+  await enviarCambio(persona, "527486", "850429");
+  await expect(persona.getByRole("heading", { name: "Hola, Nueva" })).toBeVisible();
+  await otraSesion.goto("/");
+  await expect(otraSesion.getByRole("heading", { name: "Inicia sesión" })).toBeVisible();
+
+  await persona.goto("/usuarios");
+  await expect(persona.getByRole("heading", { name: "Hola, Nueva" })).toBeVisible();
+  await admin.goto("/usuarios");
+  const ficha = admin.getByRole("listitem").filter({ has: admin.getByRole("heading", { name: "Nueva" }) });
+  await ficha.getByText("Restablecer PIN", { exact: true }).click();
+  await ficha.getByLabel("PIN temporal").fill("654321");
+  await ficha.getByRole("button", { name: "Guardar PIN temporal" }).click();
+  await expect(ficha.getByRole("status")).toContainText("secuencias");
+  await ficha.getByLabel("PIN temporal").fill("953416");
+  await ficha.getByRole("button", { name: "Guardar PIN temporal" }).click();
+  await expect(ficha.getByRole("status")).toContainText("PIN temporal guardado");
+  await persona.goto("/");
+  await expect(persona.getByRole("heading", { name: "Inicia sesión" })).toBeVisible();
+  await entrar(persona, "Nueva", "850429");
+  await expect(errorPin(persona)).toBeVisible();
+  await entrar(persona, "Nueva", "953416");
+  await expect(persona.getByRole("heading", { name: "Cambiar PIN" })).toBeVisible();
+  await enviarCambio(persona, "953416", "716305");
+  await expect(persona.getByRole("heading", { name: "Hola, Nueva" })).toBeVisible();
 
   execFileSync(node, ["scripts/respaldo.mjs", base, copiaRuta], { stdio: "inherit" });
   const restaurada = new DatabaseSync(copiaRuta, { readOnly: true });
-  assert.equal(restaurada.prepare("SELECT versionAceptadaId FROM Cotizacion").get().versionAceptadaId, 1);
+  assert.equal(restaurada.prepare("SELECT versionAceptadaId FROM Cotizacion").get().versionAceptadaId, 2);
   assert.equal(restaurada.prepare("SELECT COUNT(*) AS total FROM Version").get().total, 2);
   restaurada.close();
-  console.log("Fase 1 verificada en Chromium móvil simulado y escritorio, con respaldo SQLite restaurado.");
+  console.log("Fase 1 verificada en Chromium: accesos, bloqueos, restablecimiento, aceptaciones, PDF y restauración SQLite.");
 } finally {
   await navegador?.close();
   if (servidor?.exitCode === null) {
@@ -197,5 +386,5 @@ try {
     await once(servidor, "exit");
   }
   sqlite?.close();
-  await Promise.all([base, base + "-wal", base + "-shm", base + "-journal", pdfRuta, copiaRuta].map((ruta) => rm(ruta, { force: true })));
+  await Promise.all([base, base + "-wal", base + "-shm", base + "-journal", pdfRuta, copiaRuta, baseAnterior].map((ruta) => rm(ruta, { force: true })));
 }
