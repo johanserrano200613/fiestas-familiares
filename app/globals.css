@@ -1,26 +1,67 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "Gilda Display";
+  src: url("/serranos/gilda.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: Inter;
+  src: url("/serranos/inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Spline Sans Mono";
+  src: url("/serranos/spline.woff2") format("woff2");
+  font-display: swap;
+}
 @theme {
-  --color-crema: #f8f4ec;
-  --color-tinta: #24382e;
-  --color-musgo: #29523c;
+  --color-crema: #fff8f3;
+  --color-tinta: #1f1b17;
+  --color-musgo: #203527;
+  --color-carbon: #090e0b;
+  --color-terracota: #904b3f;
+  --color-papel: #fbf2ea;
+  --color-piedra: #444844;
+  --color-contorno: #d5cec6;
+  --color-menta: #e9f2eb;
+  --color-rubor: #fcece4;
+  --font-sans: Inter, system-ui, sans-serif;
+  --font-editorial: "Gilda Display", Georgia, serif;
+  --font-mono: "Spline Sans Mono", monospace;
 }
 
 @layer base {
-  body { @apply min-h-screen bg-crema text-tinta antialiased; }
-  input:not([type=checkbox]), select, textarea {
-    @apply mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base;
+  html { scroll-padding-bottom: 7rem; }
+  body {
+    @apply min-h-screen bg-crema text-base text-tinta antialiased;
+    background-image: radial-gradient(ellipse at 4% 0, #fcece4 0%, transparent 56%), radial-gradient(ellipse at 100% 7%, #e9f2eb 0%, transparent 50%);
+    background-size: 100% 32rem;
+    background-repeat: no-repeat;
   }
-  label { @apply block text-sm font-medium; }
-  :focus-visible { @apply outline-2 outline-offset-2 outline-musgo; }
-  button:not(:disabled) { @apply cursor-pointer; }
+  input:not([type=checkbox]), select, textarea {
+    @apply mt-1 min-h-12 w-full min-w-0 rounded-2xl border border-contorno bg-white px-3 py-2.5 text-base;
+  }
+  label { @apply block text-base font-medium; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-terracota; }
+  button:not(:disabled), summary { @apply cursor-pointer; }
+  summary { list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  button, a { @apply transition-colors duration-[120ms] motion-reduce:transition-none; }
 }
+
 @layer components {
-  .panel { @apply rounded-2xl border border-stone-200 bg-white p-4 sm:p-6; }
-  .boton { @apply inline-flex min-h-11 items-center justify-center rounded-lg bg-musgo px-4 py-2 font-semibold text-white hover:bg-tinta disabled:opacity-50; }
-  .secundario { @apply inline-flex min-h-11 items-center justify-center rounded-lg border border-stone-300 bg-white px-4 py-2 font-semibold text-tinta hover:bg-stone-50; }
+  .panel { @apply rounded-[20px] border border-contorno bg-white p-4 sm:p-6; }
+  .boton { @apply inline-flex min-h-12 items-center justify-center rounded-full bg-carbon px-5 py-2.5 text-center text-base font-semibold text-white hover:bg-musgo disabled:opacity-50; }
+  .secundario { @apply inline-flex min-h-12 items-center justify-center rounded-full border border-contorno bg-white px-4 py-2.5 text-center text-base font-semibold text-tinta hover:bg-papel disabled:opacity-50; }
   .enlace { @apply font-semibold text-musgo underline underline-offset-4; }
-  .titulo { @apply text-3xl font-semibold tracking-tight sm:text-4xl; }
-  .aviso { @apply rounded-lg bg-amber-50 p-3 text-sm text-amber-950; }
-  .error { @apply rounded-lg bg-red-50 p-3 text-sm text-red-900; }
+  .titulo { @apply font-editorial text-[32px] leading-[1.1] font-normal tracking-tight sm:text-[40px] lg:text-[48px]; }
+  .subtitulo { @apply font-editorial text-[26px] leading-tight font-normal sm:text-[30px]; }
+  .aviso { @apply rounded-2xl bg-[#fef3d6] p-3 text-base text-[#5c4309]; }
+  .error { @apply rounded-2xl bg-red-50 p-3 text-base text-red-900; }
+  .codigo { @apply font-mono text-base text-terracota; }
+  .precio { @apply font-editorial text-[28px] leading-none tabular-nums sm:text-[32px]; }
+  .etiqueta { @apply inline-flex w-fit items-center rounded-full px-3 py-1.5 text-base font-medium; }
+  .barra-cotizacion { padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }
 }
