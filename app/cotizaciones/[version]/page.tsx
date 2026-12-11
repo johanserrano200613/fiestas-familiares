@@ -4,9 +4,14 @@ import { exigirRol } from "../../../lib/auth";
 import { incluirVersion, numeroId } from "../../../lib/cotizacion";
 import { db } from "../../../lib/db";
 import { calcularTotales, cop, fechaColombia } from "../../../lib/formato";
-import { crearVersion, marcarAceptada, marcarEnviada } from "../acciones";
+import { crearVersion, marcarEnviada } from "../acciones";
+import { AceptarVersion } from "../aceptar";
 import { CompartirPDF } from "../compartir";
 import { FormularioCotizacion } from "../formulario";
+
+const fechaAceptacion = new Intl.DateTimeFormat("es-CO", {
+  timeZone: "America/Bogota", dateStyle: "medium", timeStyle: "short",
+});
 
 export default async function DetalleCotizacion({ params }: { params: Promise<{ version: string }> }) {
   await exigirRol("TIA", "ADMIN");
@@ -15,7 +20,9 @@ export default async function DetalleCotizacion({ params }: { params: Promise<{ 
   const version = await db.version.findUnique({ where: { id }, include: incluirVersion });
   if (!version) notFound();
   const { cotizacion } = version;
+  const anterior = cotizacion.versiones.find((item) => item.id === cotizacion.versionAceptadaId) ?? null;
   const aceptada = cotizacion.versionAceptadaId === id;
+  const ultimoEvento = cotizacion.historialAceptaciones[0]?.id ?? null;
   const totales = calcularTotales(version.lineas, version.descuento, version.anticipo);
   const ultima = cotizacion.versiones[0].id === id;
   const servicios = version.emitida ? [] : await db.servicio.findMany({
@@ -41,6 +48,18 @@ export default async function DetalleCotizacion({ params }: { params: Promise<{ 
           ))}
         </nav>
       )}
+      {cotizacion.historialAceptaciones.length > 0 && <section className="panel space-y-3">
+        <h2 className="text-xl font-semibold">Historial de aceptaciones</h2>
+        <ul className="space-y-2">
+          {cotizacion.historialAceptaciones.map((evento) => (
+            <li key={evento.id} className="text-sm">
+              <Link className="enlace" href={`/cotizaciones/${evento.version.id}`}>Versión {evento.version.numero}</Link>
+              {" · "}{evento.usuario?.nombre ?? "Usuario sin registrar"}
+              {" · "}{evento.registradaEn ? fechaAceptacion.format(evento.registradaEn) : "Fecha sin registrar"}
+            </li>
+          ))}
+        </ul>
+      </section>}
       {!version.emitida ? <FormularioCotizacion key={`${id}-${version.revision}`} version={version} servicios={servicios} /> : <>
         <section className="panel space-y-4">
           <div>
@@ -77,7 +96,8 @@ export default async function DetalleCotizacion({ params }: { params: Promise<{ 
             mensaje={`Hola, ${version.cliente}. Te comparto la cotización ${referencia} para tu evento. Total: ${cop(totales.total)}. Vigente hasta el ${fechaColombia(version.vigencia)}.`} />
           <div className="flex flex-wrap gap-2">
             {!version.enviada && <form action={marcarEnviada.bind(null, id)}><button className="boton">Marcar como enviada</button></form>}
-            {version.enviada && !aceptada && <form action={marcarAceptada.bind(null, id)}><button className="boton">Marcar como aceptada</button></form>}
+            {version.enviada && !aceptada && <AceptarVersion key={`${id}-${ultimoEvento ?? "sin-aceptar"}`}
+              id={id} numero={version.numero} anterior={anterior} eventoAnteriorId={ultimoEvento} />}
             {ultima && <form action={crearVersion.bind(null, id)}><button className="secundario">Crear nueva versión</button></form>}
           </div>
         </section>

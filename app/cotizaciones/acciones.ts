@@ -85,16 +85,50 @@ export async function marcarEnviada(id: number) {
   revalidatePath(`/cotizaciones/${id}`);
 }
 
-export async function marcarAceptada(id: number) {
+export async function marcarAceptada(
+  id: number,
+  aceptadaAnteriorId: number | null,
+  eventoAnteriorId: number | null,
+  _estado: string,
+  form: FormData,
+) {
   const usuario = await exigirRol("TIA", "ADMIN");
   const version = await db.version.findFirst({
     where: { id, enviada: { not: null } }, select: { cotizacionId: true },
   });
   if (!version) notFound();
-  await db.cotizacion.updateMany({
-    where: { id: version.cotizacionId, OR: [{ versionAceptadaId: null }, { versionAceptadaId: { not: id } }] },
-    data: { versionAceptadaId: id, aceptadaEn: new Date(), aceptadaPorId: usuario.id },
+  if (aceptadaAnteriorId === id) return "";
+  if (aceptadaAnteriorId !== null && form.get("confirmar") !== "si") {
+    return "Confirma el reemplazo antes de registrar la aceptación.";
+  }
+
+  const registrada = await db.$transaction(async (tx) => {
+    const registradaEn = new Date();
+    const resultado = await tx.cotizacion.updateMany({
+      where: {
+        id: version.cotizacionId,
+        versionAceptadaId: aceptadaAnteriorId,
+        historialAceptaciones: eventoAnteriorId === null
+          ? { none: {} }
+          : { some: { id: eventoAnteriorId }, none: { id: { gt: eventoAnteriorId } } },
+      },
+      data: { versionAceptadaId: id, aceptadaEn: registradaEn, aceptadaPorId: usuario.id },
+    });
+
+    if (resultado.count > 0) {
+      await tx.aceptacionCotizacion.create({
+        data: { cotizacionId: version.cotizacionId, versionId: id, usuarioId: usuario.id, registradaEn },
+      });
+      return true;
+    }
+
+    // Un segundo toque a la misma versión no agrega otro registro.
+    const cotizacion = await tx.cotizacion.findUniqueOrThrow({ where: { id: version.cotizacionId } });
+    return cotizacion.versionAceptadaId === id;
   });
+
+  if (!registrada) return "La versión aceptada cambió. Recarga la página y revisa el historial.";
   revalidatePath("/cotizaciones");
   revalidatePath("/cotizaciones/[version]", "page");
+  return "";
 }

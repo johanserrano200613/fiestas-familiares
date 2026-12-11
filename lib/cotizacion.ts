@@ -6,10 +6,20 @@ import { entero, ErrorFormulario, texto } from "./validacion";
 
 export const incluirVersion = {
   lineas: { orderBy: { orden: "asc" } },
-  cotizacion: { include: { versiones: {
-    orderBy: { numero: "desc" },
-    select: { id: true, numero: true, emitida: true, enviada: true },
-  } } },
+  cotizacion: { include: {
+    versiones: {
+      orderBy: { numero: "desc" },
+      select: { id: true, numero: true, emitida: true, enviada: true },
+    },
+    historialAceptaciones: {
+      orderBy: { id: "desc" },
+      select: {
+        id: true, registradaEn: true,
+        usuario: { select: { nombre: true } },
+        version: { select: { id: true, numero: true } },
+      },
+    },
+  } },
 } satisfies Prisma.VersionInclude;
 
 export type VersionCompleta = Prisma.VersionGetPayload<{ include: typeof incluirVersion }>;
