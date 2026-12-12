@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRef } from "react";
+import { limpiarBorradores } from "./cotizaciones/borrador-local";
 import { cerrarSesion } from "./login/acciones";
 
 export function Menu({ rol, debeCambiarPin }: { rol: string; debeCambiarPin: boolean }) {
@@ -26,7 +27,7 @@ export function Menu({ rol, debeCambiarPin }: { rol: string; debeCambiarPin: boo
           </>}
           <Link className="flex min-h-12 items-center rounded-xl px-3 hover:bg-papel" href="/cambiar-pin" onClick={cerrarMenu}>Cambiar PIN</Link>
         </>}
-        <form action={cerrarSesion}><button className="flex min-h-12 w-full items-center rounded-xl px-3 text-left hover:bg-papel">Cerrar sesión</button></form>
+        <form action={cerrarSesion} onSubmit={limpiarBorradores}><button className="flex min-h-12 w-full items-center rounded-xl px-3 text-left hover:bg-papel">Cerrar sesión</button></form>
       </nav>
     </details>
   );

@@ -7,6 +7,7 @@ import { calcularTotales, cop, fechaColombia } from "../../../lib/formato";
 import { crearVersion, marcarEnviada } from "../acciones";
 import { AceptarVersion } from "../aceptar";
 import { CompartirPDF } from "../compartir";
+import { ConfirmarGuardado } from "../borrador-local";
 import { FormularioCotizacion } from "../formulario";
 
 const fechaAceptacion = new Intl.DateTimeFormat("es-CO", {
@@ -14,7 +15,7 @@ const fechaAceptacion = new Intl.DateTimeFormat("es-CO", {
 });
 
 export default async function DetalleCotizacion({ params }: { params: Promise<{ version: string }> }) {
-  await exigirRol("TIA", "ADMIN");
+  const usuario = await exigirRol("TIA", "ADMIN");
   const id = numeroId((await params).version);
   if (id === null) notFound();
   const version = await db.version.findUnique({ where: { id }, include: incluirVersion });
@@ -33,6 +34,7 @@ export default async function DetalleCotizacion({ params }: { params: Promise<{ 
 
   return (
     <section className="space-y-5">
+      <ConfirmarGuardado id={id} revision={version.revision} />
       <Link href="/cotizaciones" className="enlace inline-flex min-h-12 items-center">Volver a Guardadas</Link>
       <div className="space-y-1">
         <h1 className="titulo">Cotización #{cotizacion.id}</h1>
@@ -48,7 +50,7 @@ export default async function DetalleCotizacion({ params }: { params: Promise<{ 
           ))}
         </nav>
       )}
-      {!version.emitida ? <FormularioCotizacion key={`${id}-${version.revision}`} version={version} servicios={servicios} /> : <>
+      {!version.emitida ? <FormularioCotizacion key={`${id}-${version.revision}`} usuarioId={usuario.id} version={version} servicios={servicios} /> : <>
         <section className="panel space-y-4">
           <h2 className="subtitulo">Enviar al cliente</h2>
           <CompartirPDF key={id} url={`/cotizaciones/${id}/pdf`} telefono={version.telefono}

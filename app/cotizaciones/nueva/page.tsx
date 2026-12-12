@@ -12,12 +12,12 @@ function vigenciaEnSieteDias() {
 }
 
 export default async function NuevaCotizacion() {
-  await exigirRol("TIA", "ADMIN");
+  const usuario = await exigirRol("TIA", "ADMIN");
   const servicios = await db.servicio.findMany({ where: { activo: true }, orderBy: [{ categoria: "asc" }, { nombre: "asc" }] });
   return (
     <section className="space-y-5">
       <h1 className="titulo">Nueva cotización</h1>
-      <FormularioCotizacion servicios={servicios} vigenciaInicial={vigenciaEnSieteDias()} />
+      <FormularioCotizacion usuarioId={usuario.id} servicios={servicios} vigenciaInicial={vigenciaEnSieteDias()} />
     </section>
   );
 }

@@ -174,20 +174,23 @@ try {
 
   await pagina.getByLabel("Buscar servicio").fill("sonido");
   await pagina.getByRole("button", { name: /Sonido para evento/ }).click();
+  await pagina.getByRole("button", { name: "Agregados (1)", exact: true }).click();
   const sonido = pagina.getByRole("article").filter({ hasText: "Sonido para evento" });
   await sonido.getByRole("button", { name: "Sumar unidad" }).click();
   await expect(sonido.getByLabel("Cantidad", { exact: true })).toHaveValue("2");
   await expect(pagina.getByLabel("Total de la cotización")).toHaveText("$ 700.000");
   await sonido.getByRole("button", { name: "Restar unidad" }).click();
+  await sonido.getByRole("button", { name: /Sonido para evento/ }).click();
   await sonido.getByRole("button", { name: /^Editar precio/ }).click();
   await sonido.getByLabel("Precio unitario cobrado").fill("280000");
   await sonido.getByRole("button", { name: "Listo" }).click();
   await expect(pagina.getByRole("status").filter({ hasText: "fuera del rango" })).toBeVisible();
 
+  await pagina.getByRole("button", { name: "Cerrar agregados" }).click();
   await pagina.getByLabel("Buscar servicio").fill("");
   await pagina.getByRole("button", { name: "Flores", exact: true }).click();
   await pagina.getByRole("button", { name: /Arreglo floral/ }).click();
-  await expect(pagina.getByRole("button", { name: /Sonido para evento/ })).toHaveCount(0);
+  await expect(pagina.getByRole("button", { name: "Flores", exact: true })).toHaveAttribute("aria-pressed", "true");
   const flores = pagina.getByRole("article").filter({ hasText: "Arreglo floral" });
   await expect(flores.getByLabel("Precio base acordado para esta cotización")).toHaveValue("");
   await expect(flores.getByLabel("Precio unitario cobrado")).toHaveValue("");
@@ -196,14 +199,16 @@ try {
   await flores.getByLabel("Precio base acordado para esta cotización").fill("90000");
   await flores.getByLabel("Precio unitario cobrado").fill("95000");
 
+  await pagina.getByRole("button", { name: "Cerrar agregados" }).click();
   await pagina.getByRole("button", { name: "Agregar línea libre" }).click();
-  const libre = pagina.getByRole("article").filter({ hasText: "Línea libre 3" });
+  const libre = pagina.getByRole("region", { name: "Agregados a la cotización" }).getByRole("article").nth(2);
   await libre.getByLabel("Descripción").fill("Transporte");
   await libre.getByLabel("Unidad", { exact: true }).fill("viaje");
   await libre.getByLabel("Qué incluye").fill("Traslado hasta el salón.");
   await libre.getByLabel("Precio unitario cobrado").fill("50000");
   await siguiente.click();
 
+  await pagina.getByText("Más datos", { exact: true }).click();
   await expect(pagina.getByLabel("Válida hasta")).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
   await pagina.getByRole("button", { name: "Guardar borrador" }).click();
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS total FROM Version").get().total, 0);
@@ -219,12 +224,16 @@ try {
   await pagina.getByRole("button", { name: "Volver a Armar" }).click();
   await expect(pagina.getByLabel("Total de la cotización")).toHaveText("$ 415.000");
   await siguiente.click();
+  await pagina.reload();
+  await expect(pagina.getByText("Este borrador solo está en este dispositivo. Toca Guardar borrador para conservarlo.")).toBeVisible();
+  await pagina.getByRole("button", { name: "Retomar" }).click();
   await expect(pagina.getByLabel("Nombre del cliente")).toHaveValue("Cliente de prueba");
   await expect(pagina.getByLabel("Anticipo solicitado")).toHaveValue("100.000");
   await comprobarAncho(pagina, 390);
 
   await pagina.getByRole("button", { name: "Guardar borrador" }).click();
   await expect(pagina.getByRole("heading", { name: "Cotización #1" })).toBeVisible();
+  await expect.poll(() => pagina.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith("serranos:cotizacion:")).length)).toBe(0);
   assert.equal((await pagina.request.get("/cotizaciones/1/pdf")).status(), 404);
   await siguiente.click();
   await pagina.getByRole("button", { name: "Emitir y generar PDF" }).click();
@@ -264,9 +273,7 @@ try {
   await entrar(admin, "Admin", "28461937");
   await expect(admin).toHaveURL(/\/cotizaciones\/nueva$/);
   await comprobarAncho(admin, 820);
-  const catalogo = await admin.getByRole("region", { name: "Agregados a la cotización" }).boundingBox();
-  const buscador = await admin.getByRole("heading", { name: "Servicios del catálogo" }).boundingBox();
-  assert(catalogo.x > buscador.x && Math.abs(catalogo.y - buscador.y) < 48, "El resumen debe quedar al lado del catálogo en tablet");
+  await expect(admin.getByRole("heading", { name: "Servicios del catálogo" })).toBeVisible();
   await admin.getByText("Menú", { exact: false }).first().click();
   await admin.getByRole("link", { name: "Catálogo", exact: true }).click();
   await admin.getByRole("link", { name: "Editar Sonido para evento" }).click();
@@ -281,6 +288,8 @@ try {
 
   await pagina.getByRole("button", { name: "Crear nueva versión" }).click();
   await expect(pagina.getByText("Versión 2 · Borrador")).toBeVisible();
+  await pagina.getByRole("button", { name: "Agregados (3)", exact: true }).click();
+  await pagina.getByRole("button", { name: /Sonido para evento/ }).last().click();
   await expect(pagina.getByText("Base unitaria: $ 350.000", { exact: false })).toBeVisible();
   await pagina.getByRole("button", { name: /^Editar precio/ }).first().click();
   await pagina.getByLabel("Precio unitario cobrado").first().fill("320000");
@@ -327,6 +336,50 @@ try {
   await expect(admin.getByRole("heading", { name: "Cotizaciones guardadas" })).toBeVisible();
   await expect(admin.getByText("Aceptada", { exact: true })).toBeVisible();
   await comprobarAncho(admin, 820);
+
+  sqlite.prepare("UPDATE Servicio SET nombre = ? WHERE nombre = ?")
+    .run("Carpa blanca con luces cálidas", "Decoración básica");
+  const pruebaMovil = await movil.newPage();
+  await pruebaMovil.goto("/cotizaciones/nueva");
+  const agregar = pruebaMovil.getByRole("button", { name: /Carpa blanca con luces cálidas/ });
+  for (let i = 0; i < 10; i++) await agregar.tap();
+  const abrirPanel = pruebaMovil.getByRole("button", { name: "Agregados (10)" });
+  await abrirPanel.tap();
+  const panel = pruebaMovil.getByRole("region", { name: "Agregados a la cotización" });
+  const cerrarPanel = panel.getByRole("button", { name: "Cerrar agregados" });
+  const cierre = await cerrarPanel.boundingBox();
+  assert(cierre.height >= 48 && cierre.width >= 48);
+  const listado = panel.getByRole("list");
+  const punto = await listado.boundingBox();
+  const cdp = await movil.newCDPSession(pruebaMovil);
+  const x = Math.round(punto.x + punto.width / 2);
+  const y = Math.round(punto.y + punto.height - 30);
+  await cdp.send("Input.dispatchTouchEvent", {type: "touchStart", touchPoints: [{x, y}]});
+  for (let i = 1; i <= 8; i++) {
+    await cdp.send("Input.dispatchTouchEvent", {type: "touchMove", touchPoints: [{x, y: y - i * 24}]});
+  }
+  await cdp.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []});
+  await expect.poll(() => listado.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await panel.getByRole("button", { name: /Carpa blanca con luces cálidas/ }).last().tap();
+  await panel.getByRole("button", { name: /^Editar precio/ }).tap();
+  await panel.getByLabel("Precio unitario cobrado").fill("8450000");
+  await expect(pruebaMovil.getByLabel("Total de la cotización")).toHaveText("$ 12.500.000");
+  for (const control of [pruebaMovil.getByLabel("Total de la cotización"), abrirPanel, pruebaMovil.getByRole("button", { name: "Siguiente" })]) {
+    const rect = await control.boundingBox();
+    assert(rect.x >= 0 && rect.x + rect.width <= 390);
+    assert(await control.evaluate(el => el.scrollWidth <= el.clientWidth));
+  }
+  await comprobarAncho(pruebaMovil, 390);
+  await cerrarPanel.tap();
+  await pruebaMovil.reload();
+  await pruebaMovil.getByRole("button", { name: "Descartar" }).tap();
+  await expect(pruebaMovil.getByRole("button", { name: "Agregados (0)" })).toBeVisible();
+  await agregar.tap();
+  await expect.poll(() => pruebaMovil.evaluate(() => Object.keys(localStorage).some(k => k.startsWith("serranos:cotizacion:")))).toBe(true);
+  await pruebaMovil.getByText("Menú", {exact: false}).first().tap();
+  await pruebaMovil.getByRole("button", { name: "Cerrar sesión" }).tap();
+  await expect(pruebaMovil.getByRole("heading", {name: "Inicia sesión"})).toBeVisible();
+  assert.equal(await pruebaMovil.evaluate(() => Object.keys(localStorage).some(k => k.startsWith("serranos:cotizacion:"))), false);
 
   const primeraIp = "192.0.2.10";
   const otraIp = "192.0.2.20";

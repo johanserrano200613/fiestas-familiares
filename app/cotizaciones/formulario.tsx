@@ -1,10 +1,11 @@
 "use client";
 
-import { startTransition, useActionState, useRef, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import type { Linea, Servicio, Version } from "../../generated/prisma/client";
-import { calcularTotales, cop, MAX_PRECIO } from "../../lib/formato";
+import { calcularTotales, cop, fechaColombia, MAX_PRECIO } from "../../lib/formato";
 import { guardarCotizacion } from "./acciones";
 import { CampoDinero } from "./campo-dinero";
+import { guardadoPendiente, prefijoBorrador } from "./borrador-local";
 import { EditorLinea } from "./linea-editor";
 
 type ServicioCotizable = Pick<Servicio, "id" | "nombre" | "categoria" | "unidad" | "incluye" | "precioBase" | "minimo" | "maximo" | "ejemplo">;
@@ -21,14 +22,16 @@ export type LineaFormulario = {
   minimo: number | null;
   maximo: number | null;
   ejemplo: boolean;
+  baseCatalogo?: number | null;
 };
 
 function prepararBusqueda(texto: string) {
   return texto.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-CO");
 }
 
-export function FormularioCotizacion({ servicios, version, vigenciaInicial }: {
+export function FormularioCotizacion({ servicios, version, vigenciaInicial, usuarioId }: {
   servicios: ServicioCotizable[];
+  usuarioId: number;
   version?: Version & { lineas: Linea[] };
   vigenciaInicial?: string;
 }) {
@@ -36,6 +39,7 @@ export function FormularioCotizacion({ servicios, version, vigenciaInicial }: {
     version?.lineas.map((linea, clave) => ({
       ...linea, clave, cantidad: String(linea.cantidad), precioCobrado: String(linea.precioCobrado),
       precioBase: linea.precioBase === null ? "" : String(linea.precioBase),
+      baseCatalogo: servicios.find((servicio) => servicio.id === linea.servicioId)?.precioBase,
       ejemplo: servicios.some((servicio) => servicio.id === linea.servicioId && servicio.ejemplo),
     })) ?? [],
   );
@@ -51,7 +55,88 @@ export function FormularioCotizacion({ servicios, version, vigenciaInicial }: {
   const [vigencia, cambiarVigencia] = useState(version?.vigencia ?? vigenciaInicial ?? "");
   const [descuento, cambiarDescuento] = useState(String(version?.descuento ?? 0));
   const [anticipo, cambiarAnticipo] = useState(String(version?.anticipo ?? 0));
-  const [error, guardar, pendiente] = useActionState(guardarCotizacion.bind(null, version?.id ?? null, version?.revision ?? 0), "");
+  const [error, guardar, pendiente] = useActionState(async (anterior: string, datos: FormData) => {
+    const resultado = await guardarCotizacion(version?.id ?? null, version?.revision ?? 0, anterior, datos);
+    if (resultado) try { sessionStorage.removeItem(guardadoPendiente); } catch { /* Almacenamiento opcional. */ }
+    return resultado;
+  }, "");
+  const [panel, mostrarPanel] = useState(false);
+  const [abiertas, cambiarAbiertas] = useState<number[]>([]);
+  const [listo, activarGuardado] = useState(false);
+  const claveBorrador = prefijoBorrador + usuarioId + ":" + (version?.id ?? "nueva") + ":" + (version?.revision ?? 0);
+  const datosLocales = { lineas, paso, cliente, telefono, fechaEvento, lugar, vigencia, descuento, anticipo };
+  const contenido = JSON.stringify(datosLocales);
+  const inicial = useRef(contenido);
+  const [oferta, ofrecer] = useState<{ fecha: string; datos: typeof datosLocales } | null>(null);
+  const [retomado, marcarRetomado] = useState(false);
+
+  useEffect(() => {
+    try {
+      const encontrado = JSON.parse(localStorage.getItem(claveBorrador) ?? "null");
+      if (Array.isArray(encontrado?.datos?.lineas) && !Number.isNaN(Date.parse(encontrado.fecha))) {
+        ofrecer(encontrado);
+        return;
+      }
+    } catch { /* El navegador puede bloquear el almacenamiento. */ }
+    activarGuardado(true);
+  }, [claveBorrador]);
+
+  useEffect(() => {
+    if (!listo || pendiente || contenido === inicial.current) return;
+    try { localStorage.setItem(claveBorrador, JSON.stringify({ fecha: new Date().toISOString(), datos: JSON.parse(contenido) })); }
+    catch { /* El formulario funciona aunque el almacenamiento esté bloqueado. */ }
+  }, [claveBorrador, contenido, listo, pendiente]);
+
+  useEffect(() => {
+    if (!panel) return;
+    const previo = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const cerrar = (evento: KeyboardEvent) => { if (evento.key === "Escape") mostrarPanel(false); };
+    window.addEventListener("keydown", cerrar);
+    return () => {
+      window.removeEventListener("keydown", cerrar);
+      document.body.style.overflow = previo;
+    };
+  }, [panel]);
+
+  function resolverBorrador(retomar: boolean) {
+    if (!oferta) return;
+    if (retomar) {
+      const datos = oferta.datos;
+      cambiarLineas(datos.lineas);
+      siguienteClave.current = Math.max(-1, ...datos.lineas.map((linea) => linea.clave)) + 1;
+      cambiarCliente(datos.cliente); cambiarTelefono(datos.telefono);
+      cambiarFechaEvento(datos.fechaEvento); cambiarLugar(datos.lugar); cambiarVigencia(datos.vigencia);
+      cambiarDescuento(datos.descuento); cambiarAnticipo(datos.anticipo);
+      cambiarPaso(datos.paso);
+      marcarRetomado(true);
+    } else {
+      try { localStorage.removeItem(claveBorrador); } catch { /* Almacenamiento opcional. */ }
+    }
+    ofrecer(null);
+    activarGuardado(true);
+  }
+
+  function cambiosCatalogo(filas: LineaFormulario[]) {
+    return filas.flatMap((linea) => {
+      if (linea.servicioId === null) return [];
+      const actual = servicios.find((servicio) => servicio.id === linea.servicioId);
+      if (!actual) return [];
+      const base = actual.precioBase === null ? "" : String(actual.precioBase);
+      const cambioBase = linea.baseCatalogo !== undefined
+        ? actual.precioBase !== linea.baseCatalogo
+        : actual.precioBase !== null && base !== linea.precioBase;
+      const cambioRango = actual.minimo !== linea.minimo || actual.maximo !== linea.maximo;
+      return cambioBase || cambioRango ? [{ linea, actual, base, cambioBase, cambioRango }] : [];
+    });
+  }
+
+  const cambios = cambiosCatalogo(oferta?.datos.lineas ?? lineas);
+  const pendientes = lineas.filter((linea) => {
+    if (linea.precioCobrado === "") return true;
+    if (linea.servicioId === null) return ![linea.descripcion, linea.unidad, linea.incluye].every((valor) => valor.trim());
+    return linea.precioBase === "";
+  });
 
   const categorias = [...new Set(servicios.map((servicio) => servicio.categoria))];
   const consulta = prepararBusqueda(busqueda.trim());
@@ -76,8 +161,12 @@ export function FormularioCotizacion({ servicios, version, vigenciaInicial }: {
       precioBase: servicio?.precioBase?.toString() ?? "", precioCobrado: servicio?.precioBase?.toString() ?? "",
       cantidad: "1", minimo: servicio?.minimo ?? null, maximo: servicio?.maximo ?? null,
       ejemplo: servicio?.ejemplo ?? false,
+      baseCatalogo: servicio?.precioBase,
     }]);
-    if (!servicio) requestAnimationFrame(() => document.getElementById(`linea-${clave}`)?.querySelector("input")?.focus());
+    if (!servicio || servicio.precioBase === null) {
+      cambiarAbiertas((actuales) => [...actuales, clave]);
+      mostrarPanel(true);
+    }
   }
 
   function editar(clave: number, cambios: Partial<LineaFormulario>) {
@@ -88,7 +177,13 @@ export function FormularioCotizacion({ servicios, version, vigenciaInicial }: {
     <form className={paso === "armar" ? "space-y-4 pb-28" : "space-y-4"} onSubmit={(evento) => {
       evento.preventDefault();
       if (paso === "armar") {
-        if (lineas.length) irAlPaso("cerrar");
+        if (pendientes.length) {
+          cambiarAbiertas(pendientes.map((linea) => linea.clave));
+          mostrarPanel(true);
+        } else if (lineas.length) {
+          mostrarPanel(false);
+          irAlPaso("cerrar");
+        }
         return;
       }
       const boton = (evento.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
@@ -97,15 +192,42 @@ export function FormularioCotizacion({ servicios, version, vigenciaInicial }: {
       datos.set("lineas", JSON.stringify(lineas));
       datos.set("descuento", descuento);
       datos.set("anticipo", anticipo);
+      try {
+        sessionStorage.setItem(guardadoPendiente, JSON.stringify({
+          clave: claveBorrador, contenido: localStorage.getItem(claveBorrador),
+          id: version?.id ?? null, revision: version?.revision ?? 0,
+        }));
+      } catch { /* Almacenamiento opcional. */ }
       startTransition(() => guardar(datos));
     }}>
+      {oferta && <section className="panel space-y-3" aria-label="Borrador local encontrado">
+        <p>Tienes una cotización sin guardar del {new Intl.DateTimeFormat("es-CO", {
+          dateStyle: "medium", timeStyle: "short", timeZone: "America/Bogota",
+        }).format(new Date(oferta.fecha))}.</p>
+        <p>Este borrador solo está en este dispositivo. Toca Guardar borrador para conservarlo.</p>
+        <div className="flex flex-wrap gap-2">
+          <button className="boton" type="button" onClick={() => resolverBorrador(true)}>Retomar</button>
+          <button className="secundario" type="button" onClick={() => resolverBorrador(false)}>Descartar</button>
+        </div>
+      </section>}
+      {(oferta || retomado) && cambios.length > 0 && <section className="aviso space-y-2" aria-label="Cambios en el catálogo">
+        <p>El catálogo cambió desde el borrador.</p>
+        {cambios.map(({ linea, actual, base, cambioBase, cambioRango }) => <div key={linea.clave}>
+          <p>{linea.descripcion}{cambioBase && `: base guardada ${linea.precioBase ? cop(Number(linea.precioBase)) : "por acordar"} · base actual ${base === "" ? "por acordar" : cop(Number(base))}`}{cambioRango && " · rango actualizado"}</p>
+          {!oferta && !linea.id && <button type="button" className="secundario" onClick={() => editar(linea.clave, {
+            precioBase: actual.precioBase === null ? linea.precioBase : base,
+            minimo: actual.minimo, maximo: actual.maximo, baseCatalogo: actual.precioBase,
+          })}>Actualizar referencia del catálogo</button>}
+        </div>)}
+      </section>}
+      {!oferta && <>
       <ol aria-label="Pasos de la cotización" className="flex gap-2">
         <li className={paso === "armar" ? "etiqueta bg-carbon text-white" : "etiqueta border border-contorno"} aria-current={paso === "armar" ? "step" : undefined}>1. Armar</li>
         <li className={paso === "cerrar" ? "etiqueta bg-carbon text-white" : "etiqueta border border-contorno"} aria-current={paso === "cerrar" ? "step" : undefined}>2. Cerrar</li>
       </ol>
 
       {paso === "armar" ? <>
-        <div className="grid gap-4 md:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] md:items-start">
+        <div>
           <section className="panel min-w-0 space-y-4">
             <h2 ref={pasoActivo} tabIndex={-1} className="subtitulo">Servicios del catálogo</h2>
             <label>Buscar servicio<input type="search" placeholder="Nombre o categoría" value={busqueda} onChange={(e) => buscar(e.target.value)} /></label>
@@ -117,8 +239,8 @@ export function FormularioCotizacion({ servicios, version, vigenciaInicial }: {
               ))}
             </div>
             <div className="flex flex-wrap gap-2">
-              <button type="button" className="secundario gap-2" disabled={lineas.length >= 50} onClick={() => agregar()}><span aria-hidden="true">+</span> Agregar línea libre</button>
-              {!!lineas.length && <a className="secundario md:hidden" href="#agregados">Ver agregados ({lineas.length})</a>}
+              <button type="button" className="enlace min-h-12 text-sm" disabled={lineas.length >= 50} onClick={() => agregar()}><span aria-hidden="true">+</span> Agregar línea libre</button>
+
             </div>
             {lineas.length >= 50 && <p className="aviso">Llegaste al máximo de 50 líneas.</p>}
             {visibles.length === 0 && <p className="text-piedra">No hay servicios que coincidan con la búsqueda.</p>}
@@ -129,36 +251,42 @@ export function FormularioCotizacion({ servicios, version, vigenciaInicial }: {
                   <span className="grid min-w-0 gap-1">
                     <span className="break-words font-semibold">{servicio.nombre}</span>
                     <span className="font-medium text-terracota tabular-nums">{servicio.precioBase === null ? "Precio por acordar" : cop(servicio.precioBase) + " / " + servicio.unidad}</span>
-                    {servicio.ejemplo && <span className="text-base text-piedra">Dato de ejemplo</span>}
+
                   </span>
                   <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full bg-menta text-xl text-musgo">+</span>
                 </button>
               </li>)}
             </ul>
           </section>
-          <section id="agregados" className="panel min-w-0 scroll-mt-4 bg-papel" aria-label="Agregados a la cotización">
-            <h2 className="subtitulo">Agregados</h2>
+        </div>
+        {panel && <section id="agregados" className="fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 mx-auto flex max-h-[70dvh] max-w-xl flex-col rounded-t-2xl border border-contorno bg-papel px-3 pt-2" aria-label="Agregados a la cotización">
+            <div className="flex shrink-0 items-center justify-between">
+              <h2 className="subtitulo">Agregados</h2>
+              <button type="button" className="secundario min-w-12" onClick={() => mostrarPanel(false)} aria-label="Cerrar agregados">×</button>
+            </div>
             <p className="sr-only" role="status">{lineas.length} {lineas.length === 1 ? "línea agregada" : "líneas agregadas"}</p>
             {lineas.length === 0 && <p className="mt-3 text-piedra">Toca un servicio para agregarlo.</p>}
-            <ul className="divide-y divide-contorno">
+            <ul className="min-h-0 overflow-y-auto overscroll-contain divide-y divide-contorno">
               {lineas.map((linea, indice) => (
                 <li key={linea.clave} id={`linea-${linea.clave}`} className="min-w-0">
                   <EditorLinea linea={linea} indice={indice}
                     pedirBase={linea.servicioId !== null && !linea.id && servicios.some((servicio) => servicio.id === linea.servicioId && servicio.precioBase === null)}
+                    abierto={abiertas.includes(linea.clave)}
+                    alternar={() => cambiarAbiertas((actuales) => actuales.includes(linea.clave) ? actuales.filter((clave) => clave !== linea.clave) : [...actuales, linea.clave])}
                     editar={(cambios) => editar(linea.clave, cambios)}
                     quitar={() => cambiarLineas((actuales) => actuales.filter((item) => item.clave !== linea.clave))} />
                 </li>
               ))}
             </ul>
-          </section>
-        </div>
-        <div className="barra-cotizacion fixed inset-x-0 bottom-0 z-20 border-t border-contorno bg-crema pt-3">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 sm:px-8">
+          </section>}
+        <div className="barra-cotizacion fixed inset-x-0 bottom-0 z-40 border-t border-contorno bg-crema pt-2">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-1.5 px-2 sm:gap-3 sm:px-8">
             <div className="min-w-0">
               <p className="text-piedra">Total</p>
-              <output className="precio block break-words" aria-label="Total de la cotización">{cop(totales.total)}</output>
+              <output className="block text-base font-semibold leading-tight tabular-nums whitespace-nowrap sm:precio" aria-label="Total de la cotización">{cop(totales.total)}</output>
             </div>
-            <button type="submit" className="boton shrink-0" disabled={!lineas.length}>Siguiente <span aria-hidden="true" className="ml-2">→</span></button>
+            <button type="button" className="secundario shrink-0 px-2!" aria-expanded={panel} onClick={() => mostrarPanel(!panel)}>Agregados ({lineas.length})</button>
+            <button type="submit" className="boton shrink-0 px-3!" disabled={!lineas.length}>Siguiente </button>
           </div>
         </div>
       </> : <div className="grid gap-4 md:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] md:items-start">
@@ -172,9 +300,13 @@ export function FormularioCotizacion({ servicios, version, vigenciaInicial }: {
             <label>Nombre del cliente<input name="cliente" required maxLength={100} value={cliente} onChange={(e) => cambiarCliente(e.target.value)} /></label>
             <label>Teléfono colombiano<input name="telefono" type="tel" placeholder="300 123 4567" required maxLength={40} value={telefono} onChange={(e) => cambiarTelefono(e.target.value)} /></label>
             <label>Fecha y hora del evento (opcional)<input name="fechaEvento" type="datetime-local" value={fechaEvento} onChange={(e) => cambiarFechaEvento(e.target.value)} /></label>
-            <label>Lugar del evento (opcional)<input name="lugar" maxLength={200} value={lugar} onChange={(e) => cambiarLugar(e.target.value)} /></label>
-            <label>Válida hasta<input name="vigencia" type="date" required value={vigencia} onChange={(e) => cambiarVigencia(e.target.value)} /></label>
           </div>
+          <p className="text-piedra">{vigencia === vigenciaInicial ? "Válida 7 días" : vigencia ? `Válida hasta el ${fechaColombia(vigencia)}` : "Vigencia pendiente"}</p>
+          <details>
+            <summary className="enlace flex min-h-12 items-center">Más datos</summary>
+            <label>Lugar del evento (opcional)<input name="lugar" maxLength={200} value={lugar} onChange={(e) => cambiarLugar(e.target.value)} /></label>
+            <label>Válida hasta<input name="vigencia" type="date" value={vigencia} onChange={(e) => cambiarVigencia(e.target.value)} /></label>
+          </details>
           <div className="grid gap-3 border-t border-contorno pt-4 lg:grid-cols-2">
             <CampoDinero etiqueta="Descuento (COP)" valor={descuento} cambiar={cambiarDescuento} />
             <CampoDinero etiqueta="Anticipo solicitado (COP)" valor={anticipo} cambiar={cambiarAnticipo} />
@@ -202,6 +334,7 @@ export function FormularioCotizacion({ servicios, version, vigenciaInicial }: {
           </div>
         </section>
       </div>}
+      </>}
     </form>
   );
 }
