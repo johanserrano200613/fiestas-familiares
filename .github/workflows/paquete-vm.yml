@@ -1,0 +1,30 @@
+name: Paquete para la VM
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paquete:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: file:/tmp/fiestas-build.sqlite
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run db:migrate
+      - run: npm run build
+      - run: bash deploy/empaquetar.sh "$RUNNER_TEMP/fiestas.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fiestas-${{ github.sha }}
+          path: ${{ runner.temp }}/fiestas.tar.gz
+          if-no-files-found: error
+          retention-days: 7

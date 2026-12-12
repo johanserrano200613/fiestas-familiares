@@ -62,30 +62,101 @@ Detén la app, ejecuta `node scripts/respaldo.mjs /ruta/fiestas.sqlite /ruta/fie
 
 Con la base de demostración puedes volver a ejecutar `npm run db:demo` para actualizar las cuentas que aún tenían PIN de ejemplo.
 
-## Despliegue previsto
+## Despliegue en Google Compute Engine
 
-El destino principal es una **VM Ubuntu Oracle Cloud Always Free**, de tipo Ampere A1, con **un proceso Next.js** y Caddy para HTTPS. Monta un **volumen de bloques separado** en `/var/lib/fiestas`. SQLite vive en `/var/lib/fiestas/fiestas.sqlite`, fuera del código. Así se conserva al reiniciar o actualizar la app y se puede remontar en otra VM. Oracle sujeta la VM gratuita a disponibilidad regional y puede reclamar instancias inactivas. [Recursos Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
+### 1. Proyecto, presupuesto y VM
 
-1. Aprovisiona la VM y el volumen en la región principal dentro de las cuotas Always Free. Monta el volumen por UUID en `/etc/fstab`. Configura un nombre DNS que apunte a la VM, habilita HTTPS y deja el puerto de Next.js solo en loopback.
-2. Instala Node.js 24 y Caddy. En Ubuntu instala también `build-essential` y `python3` por si el adaptador SQLite necesita compilarse. Crea un usuario de sistema `fiestas`, con permisos de lectura y escritura sobre el volumen ya montado. Copia el proyecto en `/opt/fiestas/app` con permisos de acceso para ese usuario.
-3. En la carpeta de la app crea `.env` con `DATABASE_URL="file:/var/lib/fiestas/fiestas.sqlite"`. Como el usuario de servicio crea el archivo vacío con permisos `0600` si es una instalación nueva, instala dependencias con `npm ci`, ejecuta `npm run db:migrate` y compila con `npm run build`.
-4. Crea cuentas reales de cada rol. En Bash puedes leer el PIN de forma silenciosa. Repite el comando cambiando el rol y el nombre según corresponda.
+1. Crea un proyecto dedicado, vincula una cuenta de facturación y habilita Compute Engine y Cloud Storage. En **Facturación → Presupuestos y alertas**, crea un presupuesto mensual de **USD 1** filtrado al proyecto. Activa los avisos de gasto real al 50 % y 100 %, y verifica el correo de los destinatarios. El presupuesto envía alertas y el consumo puede seguir generando cargos. [Presupuestos de Google Cloud](https://cloud.google.com/billing/docs/how-to/budgets)
+2. En **Compute Engine → Instancias de VM**, crea una VM **e2-micro**, aprovisionamiento **Standard** (no Spot), arquitectura x86-64 y Ubuntu Server **24.04 LTS**. Elige una zona de `us-central1`, `us-west1` o `us-east1`. El disco de arranque debe ser **Standard persistent disk (`pd-standard`) de 10 GB**. Añade en la misma zona un disco de datos independiente **`pd-standard` de 20 GB**, nombrado `fiestas-datos`, sin borrado automático al eliminar la VM. Los 30 GB-mes son el total de ambos discos y el tiempo gratuito de las e2-micro elegibles se comparte. [Límites gratuitos](https://cloud.google.com/free/docs/free-cloud-features)
+3. Asigna **una IPv4 externa**. Una estática regional asociada a la VM evita cambios de DNS tras apagarla. Revisa el precio antes de reservarla y libera direcciones sobrantes. Según la tabla de red de Google, la franquicia de IPv4 de VM estándar es **una hora al mes por cuenta** y la tarifa publicada después es **USD 0,005/h** en uso. Una reservada sin recurso asociado puede costar **USD 0,01/h**. [Precios de direcciones externas](https://cloud.google.com/vpc/network-pricing#ipaddress)
+4. Aplica a la VM una etiqueta de red como `fiestas-web`. En la VPC crea una regla de entrada con destino a esa etiqueta para **TCP 80/443 desde `0.0.0.0/0`** y otra para **TCP 22 desde tu IPv4 pública de administración en formato `/32`**. Revisa y elimina o restringe cualquier regla más amplia que también permita SSH a esa VM, como `default-allow-ssh` en una red dedicada. Si cambia tu IP, cambia el origen en la consola. Mantén 3000 sin regla pública. Usa una cuenta SSH sin acceso root directo y tu clave pública, mediante OS Login o las claves SSH de instancia según la política del proyecto.
+5. Conserva abierta la primera sesión mientras verificas una segunda con tu llave. En `/etc/ssh/sshd_config.d/00-fiestas.conf` establece `PubkeyAuthentication yes`, `PasswordAuthentication no`, `KbdInteractiveAuthentication no` y `PermitRootLogin no`, cada directiva en su propia línea. Ejecuta `sudo sshd -t`, `sudo sshd -T` para revisar los valores efectivos y `sudo systemctl reload ssh`. Prueba de nuevo desde tu IP autorizada.
+6. **Después de 2–3 días**, abre **Facturación → Informes** o **Tabla de costos**, filtra el proyecto y las fechas desde la creación, y agrupa por SKU. Busca **External IP** o **IP address** dentro de Compute Engine/VPC. Revisa **consumo, costo, créditos y total neto** para distinguir créditos promocionales de la franquicia. Si la fila aún no aparece, amplía la ventana y revisa de nuevo cuando se procese el uso.
 
-   ```bash
-   read -rs -p 'PIN temporal: ' PIN_NUEVO
-   USUARIO_PIN="$PIN_NUEVO" npm run db:usuario -- ADMIN Johan
-   unset PIN_NUEVO
+### 2. Preparar Ubuntu y montar SQLite
+
+- Instala `curl`, `ca-certificates`, `sqlite3`, `age`, `dnsutils` y `unattended-upgrades` con APT. Configura las [actualizaciones automáticas de seguridad de Ubuntu](https://documentation.ubuntu.com/server/how-to/software/automatic-updates/) mediante `sudo dpkg-reconfigure -plow unattended-upgrades`. Comprueba con `systemctl list-timers 'apt-daily*'` y `sudo unattended-upgrade --dry-run`.
+- Instala **Node.js 24 para todo el sistema** desde los [binarios oficiales](https://nodejs.org/en/download), Linux x64. Verifica el archivo con los SHA256 publicados y extrae el paquete en `/usr/local` con `--strip-components=1`. Confirma `node --version` y `npm --version`. Instala Caddy desde su [repositorio oficial de paquetes](https://caddyserver.com/docs/install#debian-ubuntu-raspbian) y la [CLI de Google Cloud](https://cloud.google.com/sdk/docs/install#deb) por APT para los respaldos.
+- Identifica el disco de datos con `lsblk -f` y `ls -l /dev/disk/by-id/google-*`. **Solo si es nuevo y está vacío**, inicialízalo con `sudo mkfs.ext4 /dev/disk/by-id/google-fiestas-datos`. Obtén el UUID con `sudo blkid /dev/disk/by-id/google-fiestas-datos`. Crea `/var/lib/fiestas` y añade a `/etc/fstab` una línea `UUID=TU_UUID /var/lib/fiestas ext4 defaults,nofail 0 2`. Ejecuta `sudo mount -a` y verifica con `findmnt /var/lib/fiestas`. La unidad exige que el disco esté montado antes de iniciar.
+- Crea el usuario de sistema `fiestas` con su grupo (`sudo useradd --system --user-group --shell /usr/sbin/nologin fiestas`). Asigna el directorio montado con `sudo chown fiestas:fiestas /var/lib/fiestas` y modo `0700`. Crea `/opt/fiestas` y `/opt/fiestas/releases` con propietario de tu usuario de despliegue y modo `0755`. Crea `/opt/fiestas/app.env` con propietario root, grupo `fiestas`, modo `0640` y esta variable:
+
+  ```dotenv
+  DATABASE_URL="file:/var/lib/fiestas/fiestas.sqlite"
+  ```
+
+- Para una instalación nueva, la migración inicial creará el archivo SQLite. Para reutilizar una base, transfiere **una copia verificada** con `node scripts/respaldo.mjs BASE COPIA_NUEVA`, colócala con propietario `fiestas:fiestas` y modo `0600` antes de migrar. En ambas rutas, ejecuta las migraciones como `fiestas`.
+
+### 3. Compilar fuera de la VM, publicar y volver atrás
+
+**GitHub Actions → Paquete para la VM** compila en Ubuntu 24.04 x64 con Node 24 al actualizar `main`. Descarga el artefacto `fiestas-<commit>` de una ejecución verde y descomprime el ZIP exterior para obtener `fiestas.tar.gz`. El paquete incluye módulos nativos y herramientas de migración. El flujo solo publica el artefacto en GitHub. La llave SSH permanece en el equipo administrador.
+
+Copia `deploy/fiestas.service` a `/etc/systemd/system/` como root y ejecuta `sudo systemctl daemon-reload`. Si tu usuario SSH requiere contraseña de sudo, autoriza solo los comandos necesarios mediante `sudo visudo -f /etc/sudoers.d/fiestas-publicar`, sustituyendo `DEPLOY` por su nombre:
+
+```sudoers
+DEPLOY ALL=(root) NOPASSWD: /usr/bin/systemctl restart fiestas.service, /usr/bin/systemctl stop fiestas.service
+```
+
+Desde tu equipo con el repositorio, publica el artefacto y comprueba la versión activa:
+
+```bash
+bash deploy/publicar.sh DEPLOY@IPV4 ./fiestas.tar.gz
+ssh DEPLOY@IPV4 'readlink /opt/fiestas/app && systemctl is-active fiestas.service'
+```
+
+El script copia por SSH, cambia el enlace de la versión activa, reinicia el servicio y comprueba `/login` localmente. Si falla y había una versión activa, intenta restablecerla. Para volver manualmente:
+
+```bash
+bash deploy/publicar.sh DEPLOY@IPV4 volver
+```
+
+En la **primera instalación**, antes de hacer accesible Caddy, ejecuta en la VM:
+
+```bash
+cd /opt/fiestas/app
+sudo -u fiestas bash -c 'umask 077 && npm run db:migrate'
+sudo -u fiestas bash -c 'umask 077; read -rs -p "PIN temporal: " pin; echo; USUARIO_PIN="$pin" npm run db:usuario -- ADMIN Johan'
+sudo systemctl enable --now fiestas.service
+```
+
+Comprueba primero el ingreso con una cuenta de prueba y configura las cuentas reales. Cuando una actualización incluya migraciones nuevas, haz un respaldo verificado y programa una ventana de mantenimiento. El script cambia el código y conserva SQLite. Verifica la compatibilidad del esquema antes de volver a código anterior. Si una migración es incompatible, la recuperación requiere restaurar explícitamente una copia y considerar las cotizaciones guardadas desde ese respaldo. En la VM conserva la versión activa y la anterior, y elimina manualmente otras versiones para controlar el espacio en disco.
+
+**Alternativa de compilación en la VM.** Si no puedes usar el artefacto, prepara un directorio de compilación separado con el código, `build-essential` y `python3`. Comprueba `free -h`, `swapon --show` y `df -h /`. Si falta memoria, crea un archivo nuevo de swap de 2 GB en el disco de arranque: `sudo fallocate -l 2G /swap-fiestas`, `sudo chmod 600 /swap-fiestas`, `sudo mkswap /swap-fiestas` y `sudo swapon /swap-fiestas`. Ejecuta `npm ci`, `npm run build` con una base temporal y `bash deploy/empaquetar.sh /tmp/fiestas.tar.gz` en ese directorio. Verifica el código de salida del build y desactiva el swap temporal con `sudo swapoff /swap-fiestas` al terminar. Si el build sigue agotando memoria, usa el artefacto externo.
+
+### 4. DNS y HTTPS
+
+En el proveedor DNS de tu dominio, crea un registro **A** para el subdominio elegido (por ejemplo `cotizar.tudominio.com`) que apunte a la IPv4 de la VM. Usa modo **solo DNS** si el proveedor ofrece proxy y deja fuera registros AAAA que no apunten a esa VM. Si usas CAA, autoriza la CA que utilizará Caddy. Comprueba la resolución con `dig +short A cotizar.tudominio.com @8.8.8.8`.
+
+Instala `deploy/Caddyfile` en `/etc/caddy/Caddyfile` y cambia `fiestas.example.com` por el nombre real. Ejecuta `sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile` y `sudo systemctl enable --now caddy && sudo systemctl reload caddy`. Caddy obtiene y renueva el certificado con DNS y puertos 80/443 accesibles. Comprueba el resultado desde fuera con `curl -fsSI https://cotizar.tudominio.com/login` y abre el enlace desde datos móviles. En la VM, `sudo ss -ltnp` debe mostrar Next.js en **127.0.0.1:3000**. Caddy sobrescribe `X-Fiestas-IP` con la IP de la conexión y el servicio mantiene `FIESTAS_PROXY_CONFIABLE=1`. [HTTPS automático de Caddy](https://caddyserver.com/docs/automatic-https)
+
+### 5. Copias cifradas en Google Cloud Storage
+
+1. Crea un bucket dedicado **regional Standard** en `us-central1`, `us-west1` o `us-east1`, preferiblemente en la misma región que la VM. Activa acceso uniforme y prevención de acceso público. Aplica `deploy/retencion-gcs.json` con `gcloud storage buckets update gs://BUCKET --lifecycle-file=deploy/retencion-gcs.json --clear-soft-delete`. Mantén el versionado desactivado. Así los objetos pasan a eliminación a los 30 días sin sumar el período de borrado recuperable. La regla se aplica de forma asíncrona. [Ciclo de vida de objetos](https://cloud.google.com/storage/docs/lifecycle)
+2. Adjunta una cuenta de servicio dedicada a la VM con alcance `cloud-platform` limitado por IAM. Otorga a esa cuenta **Storage Object Creator** (`roles/storage.objectCreator`) solo en el bucket. Da a tu usuario de restauración **Storage Object Viewer** en ese bucket. La VM usa la identidad adjunta y el equipo de restauración usa su propia sesión en `gcloud`.
+3. En un equipo de administración, genera una identidad con `umask 077; age-keygen -o fiestas-privada.age` y obtén su clave pública con `age-keygen -y fiestas-privada.age`. Guarda la clave privada en un gestor de secretos y mantén una segunda copia cifrada fuera de la VM. **Solo la clave pública** se copia a `/etc/fiestas-respaldo.env`, junto con el nombre del bucket. Protege el archivo con propietario root y modo `0600`.
+
+   ```dotenv
+   FIESTAS_BACKUP_BUCKET=nombre-del-bucket
+   FIESTAS_AGE_RECIPIENT=age1...
    ```
 
-5. Instala `deploy/fiestas.service` en `/etc/systemd/system/`. Adapta el dominio de `deploy/Caddyfile` en `/etc/caddy/Caddyfile`. Ejecuta `sudo systemctl daemon-reload`, `sudo systemctl enable --now fiestas.service` y valida y recarga Caddy. Comprueba el login HTTPS antes de cargar datos reales. La unidad activa `FIESTAS_PROXY_CONFIABLE=1` y Caddy sobrescribe `X-Fiestas-IP` con la IP de la conexión. Usa esta opción solo con Next.js accesible exclusivamente desde el proxy de confianza. Si ejecutas la app sin ese proxy, deja la opción desactivada.
+4. Instala `deploy/fiestas-respaldo.service` y `deploy/fiestas-respaldo.timer` en `/etc/systemd/system/`. Ejecuta `sudo systemctl daemon-reload`, `sudo systemctl start fiestas-respaldo.service` y revisa `sudo journalctl -u fiestas-respaldo.service -n 30`. Desde el equipo administrador lista `gs://BUCKET/sqlite/` con `gcloud storage ls` y verifica un objeto `.sqlite.age`. Activa el temporizador con `sudo systemctl enable --now fiestas-respaldo.timer` y revisa `systemctl list-timers fiestas-respaldo.timer`. Corre a las **3:15 a. m. de Colombia**.
+5. Al instalar y **cada mes**, ejecuta desde el equipo con acceso de lectura, `gcloud`, `age` y `sqlite3`:
 
-Si no hay capacidad en Oracle Cloud, una alternativa es **Render Free para Next.js y Neon Free para Postgres**. Render Free usa almacenamiento efímero. Migrar a Neon requeriría un cambio de proveedor, adaptador y migraciones Prisma, exportar los datos de SQLite y volver a probar los flujos. Neon Free ofrece una ventana de restauración de seis horas. El plan alternativo incluiría un `pg_dump` diario desde un ejecutor externo con copias privadas. [Render Free](https://render.com/docs/free) · [Neon Free](https://neon.com/docs/faqs/free-plan-limits-and-quotas)
+   ```bash
+   bash deploy/probar-restauracion.sh gs://BUCKET/sqlite/ARCHIVO.sqlite.age /ruta/fiestas-privada.age
+   ```
 
-### Respaldos automáticos de SQLite
+   Comprueba que sale con código 0 y que los recuentos de cotizaciones y versiones son razonables para la fecha del respaldo. Registra la fecha y el nombre de la copia verificada. Para una recuperación real, descarga y descifra en un área protegida, comprueba `PRAGMA integrity_check`, detén la app, conserva la base anterior y sus auxiliares WAL/SHM fuera de la ruta activa, instala la copia como `fiestas.sqlite` con propietario `fiestas:fiestas` y permisos `0600`, aplica las migraciones compatibles y reinicia. Verifica una cotización y su PDF.
 
-- Crea un **bucket privado dedicado** en OCI Object Storage e instala OCI CLI en el PATH del servicio. Autoriza la VM mediante un grupo dinámico de OCI y limita el permiso del grupo a crear objetos bajo `sqlite/` en ese bucket. Autoriza al servicio Object Storage de la región a aplicar la regla de ciclo de vida en el compartimento. Conserva permisos de lectura y descarga para tu cuenta administradora. [Políticas de OCI](https://docs.oracle.com/en-us/iaas/Content/Identity/policiescommon/commonpolicies.htm) · [Ciclo de vida](https://docs.oracle.com/en-us/iaas/Content/Object/Tasks/usinglifecyclepolicies.htm)
-- Crea `/etc/fiestas-respaldo.env` con `OCI_NAMESPACE=...` y `OCI_BACKUP_BUCKET=...`. Aplica `deploy/retencion-oci.json` como política de ciclo de vida del bucket dedicado para eliminar copias después de 30 días.
-- Copia `deploy/fiestas-respaldo.service` y `deploy/fiestas-respaldo.timer` a `/etc/systemd/system/`. Ejecuta `sudo systemctl daemon-reload`, `sudo systemctl start fiestas-respaldo.service` y confirma en el bucket que se creó el primer archivo. Después activa `sudo systemctl enable --now fiestas-respaldo.timer`. Se ejecutará cada día a las **3:15 a. m. de Colombia**. Consulta el resultado con `sudo journalctl -u fiestas-respaldo.service`.
-- Cada ejecución copia SQLite mediante su API de respaldo, comprueba la integridad y sube el archivo a un lugar separado de la VM. Para ensayar la restauración descarga una copia, ábrela en una carpeta de prueba y verifica cotizaciones y versiones. En un incidente, detén la app, conserva la base anterior y sus archivos auxiliares, instala la copia verificada como `fiestas.sqlite` con propietario `fiestas` y modo `0600`, aplica las migraciones pendientes y vuelve a iniciar el servicio.
+### 6. Costos a vigilar
 
-La copia y la restauración se pueden probar localmente con `node scripts/respaldo.mjs data/fiestas.sqlite /ruta/copia-nueva.sqlite`. La VM, el dominio y el bucket quedan pendientes de aprovisionamiento.
+| Concepto | Cómo evitar o limitar cargos |
+| --- | --- |
+| VM y discos | Usa una sola e2-micro elegible y 30 GB-mes totales de `pd-standard`. Evita discos Balanced/SSD, discos huérfanos, snapshots y licencias de imágenes premium. |
+| IPv4 externa | Usa una sola IPv4 asociada y revisa su SKU tras 2–3 días. Libera reservas sobrantes. La IPv4 permanente puede superar el presupuesto de USD 1 por sí sola. |
+| Tráfico saliente | Vigila el SKU de transferencia al compartir PDF y servir la web. El Free Tier de Compute Engine publica 1 GB mensual para destinos elegibles. Evita balanceadores, Cloud NAT y transferencias entre regiones para este despliegue. |
+| Bucket de backups | Vigila los límites de 5 GB-mes Standard, 5.000 operaciones clase A y 50.000 clase B al mes en regiones elegibles. Usa una copia diaria y retención de 30 días. |
+| DNS, dominio y registros | Usa el DNS incluido con tu proveedor de dominio si ya lo tienes. Revisa renovación del dominio, zonas de Cloud DNS y almacenamiento de registros de Cloud Logging. |
+| Artefactos de GitHub Actions | Retención de 7 días. Revisa el almacenamiento si aumentan el tamaño del paquete o la frecuencia de los builds. |
+
+El procedimiento requiere crear la VM, el bucket y el registro DNS en tu cuenta. Verifica los costos publicados y el consumo de la cuenta de facturación antes de usarlo con datos reales.
