@@ -10,21 +10,26 @@ const db = new DatabaseSync(path.join(directorio, "copia.sqlite"), { readOnly: t
 try {
   const integridad = db.prepare("PRAGMA integrity_check").all();
   if (integridad.length !== 1 || integridad[0].integrity_check !== "ok") throw new Error("Copia SQLite inválida.");
-  const tienePDF = db.prepare("PRAGMA table_info('Version')").all().some(({ name }) => name === "codigoPDF");
-  if (tienePDF) {
-    const versiones = db.prepare('SELECT codigoPDF, sha256PDF FROM Version WHERE codigoPDF IS NOT NULL OR sha256PDF IS NOT NULL').iterate();
+  const campos = db.prepare("PRAGMA table_info('Version')").all().map(({ name }) => name);
+  if (campos.includes("codigoPDF")) {
+    const campoPublico = campos.includes("sha256PDFPublico") ? "sha256PDFPublico" : "NULL AS sha256PDFPublico";
+    const versiones = db.prepare(`SELECT codigoPDF, sha256PDF, ${campoPublico} FROM Version
+      WHERE codigoPDF IS NOT NULL OR sha256PDF IS NOT NULL`).iterate();
     const destinoPDF = path.join(directorio, "pdfs");
     if (origenPDF) await mkdir(destinoPDF, { mode: 0o700, recursive: true });
-    for (const { codigoPDF, sha256PDF } of versiones) {
+    for (const { codigoPDF, sha256PDF, sha256PDFPublico } of versiones) {
       if (!codigoPDF || !/^[a-f0-9]{32}$/.test(codigoPDF) || !sha256PDF) {
         throw new Error("Registro de certificación incompleto.");
       }
-      const nombre = codigoPDF + ".pdf";
-      const destino = path.join(destinoPDF, nombre);
-      if (origenPDF) await copyFile(path.join(origenPDF, nombre), destino);
-      const hash = createHash("sha256");
-      for await (const parte of createReadStream(destino)) hash.update(parte);
-      if (hash.digest("hex") !== sha256PDF) throw new Error("PDF de respaldo con huella incorrecta: " + nombre);
+      for (const [sufijo, esperado] of [[".pdf", sha256PDF], [".publico.pdf", sha256PDFPublico]]) {
+        if (!esperado) continue;
+        const nombre = codigoPDF + sufijo;
+        const destino = path.join(destinoPDF, nombre);
+        if (origenPDF) await copyFile(path.join(origenPDF, nombre), destino);
+        const hash = createHash("sha256");
+        for await (const parte of createReadStream(destino)) hash.update(parte);
+        if (hash.digest("hex") !== esperado) throw new Error("PDF de respaldo con huella incorrecta: " + nombre);
+      }
     }
   }
 

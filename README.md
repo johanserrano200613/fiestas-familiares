@@ -69,6 +69,11 @@ la actividad, el contacto y las condiciones. Abre una cotización emitida y
 emite una cotización nueva para revisar el resultado. En el mismo menú puedes
 cargar o quitar el sello y la firma (PNG o JPEG, hasta 500 KB por imagen).
 Las versiones certificadas conservan el archivo de la emisión y sus imágenes.
+Las emisiones nuevas guardan además una copia pública sin los campos de
+nombre, teléfono y lugar del cliente. WhatsApp comparte el enlace de
+verificación del cliente. El botón **Ver o descargar PDF** abre esa copia
+y el respaldo incluye ambas. Para compartir por enlace una cotización
+emitida antes de este cambio, emite una nueva versión.
 Las versiones históricas se pueden descargar con el diseño vigente. Emite
 una nueva versión para obtener el QR y la verificación pública.
 

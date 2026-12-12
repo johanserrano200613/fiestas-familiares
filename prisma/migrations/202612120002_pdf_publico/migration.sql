@@ -1,0 +1,1 @@
+ALTER TABLE "Version" ADD COLUMN "sha256PDFPublico" TEXT;

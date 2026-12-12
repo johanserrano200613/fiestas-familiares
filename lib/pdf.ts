@@ -88,6 +88,7 @@ export async function generarPDF(version: DatosPDF, certificacion?: Certificacio
   const fichaAlto = 36 + Math.max(doc.heightOfString(cliente, { width: mitad }), doc.heightOfString(evento, { width: mitad }));
   doc.roundedRect(margen, y, ancho, fichaAlto, 8).fill(color.papel);
   for (const [etiqueta, valor, x] of [["Preparada para", cliente, margen + 14], ["Evento", evento, margen + mitad + 26]] as const) {
+    if (!valor) continue;
     escribir(etiqueta, x, y + 11, mitad, { tinta: color.verde });
     escribir(valor, x, y + 25, mitad);
   }

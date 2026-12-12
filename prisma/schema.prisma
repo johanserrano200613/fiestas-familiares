@@ -93,6 +93,7 @@ model Version {
   emitida               DateTime?
   codigoPDF             String?                @unique
   sha256PDF             String?
+  sha256PDFPublico      String?
   enviada               DateTime?
   revision              Int                    @default(0)
   lineas                Linea[]

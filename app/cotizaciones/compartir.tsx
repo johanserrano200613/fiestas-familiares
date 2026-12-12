@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 
-export function CompartirPDF({ url, archivo, telefono, mensaje }: {
-  url: string; archivo: string; telefono: string; mensaje: string;
+export function CompartirPDF({ url, archivo }: {
+  url: string; archivo: string;
 }) {
   const [pdf, cambiarPdf] = useState<File | null>(null);
   const [error, cambiarError] = useState(false);
@@ -31,26 +31,19 @@ export function CompartirPDF({ url, archivo, telefono, mensaje }: {
     if (!pdf) return;
     cambiarError(false);
     try {
-      await navigator.share({ files: [pdf], title: "Cotización", text: mensaje });
+      await navigator.share({ files: [pdf], title: "Cotización" });
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) cambiarError(true);
     }
   }
 
-  const whatsapp = `https://wa.me/${telefono.slice(1)}?text=${encodeURIComponent(mensaje)}`;
   return (
-    <div className="space-y-3">
-      <div className="grid gap-2 sm:flex sm:flex-wrap">
-        {pdf
-          ? <button className="boton min-h-14" onClick={compartir}>Compartir por WhatsApp</button>
-          : <a className="boton min-h-14" href={whatsapp} target="_blank" rel="noopener noreferrer">Compartir por WhatsApp</a>}
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-2">
         <a className="secundario" href={url} download>Descargar PDF</a>
-        {pdf && <a className="secundario" href={whatsapp} target="_blank" rel="noopener noreferrer">Abrir chat de WhatsApp</a>}
+        <button type="button" className="secundario" onClick={pdf ? compartir : () => cambiarError(true)}>Compartir PDF</button>
       </div>
-      {error && <p className="aviso" role="status">No se pudo compartir el archivo. Descárgalo y adjúntalo en el chat.</p>}
-      <p className="text-piedra">{pdf
-        ? "Elige WhatsApp en el menú del teléfono para enviar el PDF."
-        : "Descarga el PDF y adjúntalo en el chat de WhatsApp."}</p>
+      {error && <p className="aviso" role="status">Para compartir el archivo en este navegador, descárgalo y adjúntalo en el chat.</p>}
     </div>
   );
 }

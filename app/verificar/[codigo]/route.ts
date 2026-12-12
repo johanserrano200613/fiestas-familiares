@@ -1,5 +1,5 @@
 import { db } from "../../../lib/db";
-import { patronCodigoPDF } from "../../../lib/certificacion-pdf";
+import { archivoEmitido, patronCodigoPDF } from "../../../lib/certificacion-pdf";
 import { fechaColombia, cop } from "../../../lib/formato";
 import { ipConfiable } from "../../../lib/limite-pin";
 
@@ -15,13 +15,13 @@ function responder(contenido: string, status = 200) {
       "Referrer-Policy": "no-referrer",
       "X-Robots-Tag": "noindex, nofollow",
       "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
       ...(status === 429 ? { "Retry-After": "60" } : {}),
     },
   });
 }
 
-export async function GET(_request: Request, { params }: { params: Promise<{ codigo: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ codigo: string }> }) {
   const ahora = Date.now();
   if (ahora >= proximoMinuto) {
     consultas.clear();
@@ -38,13 +38,29 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
     where: { codigoPDF: codigo },
     select: {
       id: true, cotizacionId: true, numero: true, emitida: true, enviada: true, vigencia: true,
-      descuento: true, sha256PDF: true,
+      descuento: true, sha256PDF: true, sha256PDFPublico: true,
       cotizacion: { select: { versionAceptadaId: true } },
       lineas: { select: { cantidad: true, precioCobrado: true } },
     },
   }) : null;
   if (!version?.emitida || !version.sha256PDF) {
     return responder("<h1>Cotización no encontrada</h1><p>Comprueba el enlace del PDF.</p>", 404);
+  }
+  if (new URL(request.url).searchParams.has("pdf")) {
+    if (!version.sha256PDFPublico) return responder("<h1>PDF público no disponible</h1>", 404);
+    try {
+      const pdf = await archivoEmitido(codigo, version.sha256PDFPublico, true);
+      return new Response(new Uint8Array(pdf), { headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `inline; filename="cotizacion-${version.cotizacionId}-v${version.numero}.pdf"`,
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+        "X-Robots-Tag": "noindex, nofollow",
+        "X-Content-Type-Options": "nosniff",
+      } });
+    } catch {
+      return responder("<h1>PDF público no disponible</h1>", 503);
+    }
   }
   const hoy = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Bogota" }).format(new Date());
   const estado = version.cotizacion.versionAceptadaId === version.id ? "Aceptada"
@@ -55,5 +71,6 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
   const vigencia = /^\d{4}-\d{2}-\d{2}$/.test(version.vigencia) ? fechaColombia(version.vigencia) : "—";
   return responder(`<h1>Cotización N.º ${version.cotizacionId} · versión ${version.numero}</h1><dl>
     <dt>Emisión</dt><dd>${fecha}</dd><dt>Total</dt><dd>${cop(total)}</dd>
-    <dt>Vigencia hasta</dt><dd>${vigencia}</dd><dt>Estado</dt><dd>${estado}</dd></dl>`);
+    <dt>Vigencia hasta</dt><dd>${vigencia}</dd><dt>Estado</dt><dd>${estado}</dd></dl>
+    ${version.sha256PDFPublico ? '<form method="get"><button name="pdf" value="1">Ver o descargar PDF</button></form>' : ""}`);
 }

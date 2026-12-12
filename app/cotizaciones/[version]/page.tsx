@@ -3,9 +3,11 @@ import { notFound } from "next/navigation";
 import { exigirRol } from "../../../lib/auth";
 import { incluirVersion, numeroId } from "../../../lib/cotizacion";
 import { db } from "../../../lib/db";
-import { calcularTotales, cop, fechaColombia } from "../../../lib/formato";
+import { calcularTotales, cop } from "../../../lib/formato";
 import { crearVersion, marcarEnviada } from "../acciones";
 import { AceptarVersion } from "../aceptar";
+import { enlacePublicoPDF } from "../../../lib/certificacion-pdf";
+import { EnviarWhatsApp } from "../enviar-whatsapp";
 import { CompartirPDF } from "../compartir";
 import { ConfirmarGuardado } from "../borrador-local";
 import { FormularioCotizacion } from "../formulario";
@@ -30,80 +32,58 @@ export default async function DetalleCotizacion({ params }: { params: Promise<{ 
     where: { activo: true },
     orderBy: [{ categoria: "asc" }, { nombre: "asc" }],
   });
-  const referencia = `#${cotizacion.id} · Versión ${version.numero}`;
+  const estado = aceptada ? "Aceptada por el cliente" : version.enviada ? "Enviada" : version.emitida ? "Emitida" : "Borrador";
+  const publica = version.codigoPDF && version.sha256PDFPublico ? enlacePublicoPDF(version.codigoPDF) : null;
+  const mensaje = `Hola, ${version.cliente}. Te comparto la cotización N.º ${cotizacion.id}.${publica ? "\n" + publica : ""}`;
+  const whatsapp = `https://wa.me/${version.telefono.replace(/^\+/, "")}?text=${encodeURIComponent(mensaje)}`;
 
   return (
-    <section className="space-y-5">
+    <section className={version.emitida ? "mx-auto max-w-2xl space-y-4" : "space-y-5"}>
       <ConfirmarGuardado id={id} revision={version.revision} />
-      <Link href="/cotizaciones" className="enlace inline-flex min-h-12 items-center">Volver a Guardadas</Link>
+      {!version.emitida && <Link href="/cotizaciones" className="enlace inline-flex min-h-12 items-center">Volver a Guardadas</Link>}
       <div className="space-y-1">
         <h1 className="titulo">Cotización #{cotizacion.id}</h1>
-        <p className="text-piedra">Versión {version.numero} · {aceptada ? "Aceptada por el cliente" : version.enviada ? "Enviada" : version.emitida ? "Emitida" : "Borrador"}</p>
+        <p className="text-piedra">Versión {version.numero} · {estado}</p>
+        {version.emitida && <><p className="break-words">{version.cliente}</p>
+          <p className="text-xl font-semibold">Total {cop(totales.total)}</p></>}
       </div>
-      {cotizacion.versiones.length > 1 && (
-        <nav className="panel flex flex-wrap gap-3" aria-label="Historial de versiones">
-          {cotizacion.versiones.map((item) => (
-            <Link key={item.id} href={`/cotizaciones/${item.id}`}
-              aria-current={item.id === id ? "page" : undefined} className={item.id === id ? "boton" : "secundario"}>
-              Versión {item.numero}{item.id === cotizacion.versionAceptadaId ? " · Aceptada" : ""}
-            </Link>
-          ))}
-        </nav>
-      )}
       {!version.emitida ? <FormularioCotizacion key={`${id}-${version.revision}`} usuarioId={usuario.id} version={version} servicios={servicios} /> : <>
-        <section className="panel space-y-4">
-          <h2 className="subtitulo">Enviar al cliente</h2>
-          <CompartirPDF key={id} url={`/cotizaciones/${id}/pdf`} telefono={version.telefono}
-            archivo={`cotizacion-${cotizacion.id}-v${version.numero}.pdf`}
-            mensaje={`Hola, ${version.cliente}. Te comparto la cotización ${referencia} para tu evento. Total: ${cop(totales.total)}. Vigente hasta el ${fechaColombia(version.vigencia)}.`} />
-          <div className="flex flex-wrap gap-2">
-            {!version.enviada && <form action={marcarEnviada.bind(null, id)}><button className="secundario">Marcar como enviada</button></form>}
-            {version.enviada && !aceptada && <AceptarVersion key={`${id}-${ultimoEvento ?? "sin-aceptar"}`}
-              id={id} numero={version.numero} anterior={anterior} eventoAnteriorId={ultimoEvento} />}
-            {ultima && <form action={crearVersion.bind(null, id)}><button className="secundario">Crear nueva versión</button></form>}
-          </div>
-        </section>
-        <section className="panel space-y-4">
-          <div>
-            <h2 className="subtitulo">{version.cliente}</h2>
-            <p>{version.telefono}</p>
-            {version.fechaEvento && <p>{fechaColombia(version.fechaEvento)}</p>}
-            {version.lugar && <p>{version.lugar}</p>}
-            <p>Válida hasta el {fechaColombia(version.vigencia)}</p>
-          </div>
-          <ul className="divide-y divide-contorno border-y border-contorno">
-            {version.lineas.map((linea) => (
-              <li key={linea.id} className="space-y-1 py-3">
-                <div className="flex flex-wrap justify-between gap-2">
-                  <h3 className="font-semibold">{linea.descripcion}</h3><strong>{cop(linea.cantidad * linea.precioCobrado)}</strong>
-                </div>
-                <p className="text-base">{linea.cantidad} × {cop(linea.precioCobrado)} por {linea.unidad}</p>
-                <p className="text-base">{linea.incluye}</p>
-                {linea.fueraDeRango && <p className="aviso">Precio fuera del rango del catálogo.</p>}
-              </li>
-            ))}
-          </ul>
-          <dl className="ml-auto max-w-sm space-y-1">
-            <div className="flex justify-between"><dt>Subtotal</dt><dd>{cop(totales.subtotal)}</dd></div>
-            <div className="flex justify-between"><dt>Descuento</dt><dd>{cop(version.descuento)}</dd></div>
-            <div className="flex justify-between font-semibold"><dt>Total</dt><dd>{cop(totales.total)}</dd></div>
-            <div className="flex justify-between"><dt>Anticipo solicitado</dt><dd>{cop(version.anticipo)}</dd></div>
-            <div className="flex justify-between font-semibold"><dt>Saldo previsto</dt><dd>{cop(totales.saldo)}</dd></div>
-          </dl>
-        </section>
+        {publica && <EnviarWhatsApp key={id} id={id} href={whatsapp} enviada={Boolean(version.enviada)} />}
+        {version.enviada && !aceptada && <AceptarVersion key={`${id}-${ultimoEvento ?? "sin-aceptar"}`}
+          id={id} numero={version.numero} anterior={anterior} eventoAnteriorId={ultimoEvento} />}
       </>}
-      {cotizacion.historialAceptaciones.length > 0 && <section className="panel space-y-3">
-        <h2 className="subtitulo">Historial de aceptaciones</h2>
-        <ul className="space-y-2">
-          {cotizacion.historialAceptaciones.map((evento) => (
-            <li key={evento.id} className="text-base">
-              <Link className="enlace inline-flex min-h-12 items-center" href={`/cotizaciones/${evento.version.id}`}>Versión {evento.version.numero}</Link>
-              {" · "}{evento.usuario?.nombre ?? "Usuario sin registrar"}
-              {" · "}{evento.registradaEn ? fechaAceptacion.format(evento.registradaEn) : "Fecha sin registrar"}
-            </li>
-          ))}
-        </ul>
-      </section>}
+      {(version.emitida || cotizacion.versiones.length > 1) && <details className="panel">
+        <summary className="flex min-h-12 cursor-pointer items-center font-semibold">Más opciones</summary>
+        <div className="space-y-3 pt-2">
+          {version.emitida && <>
+            <CompartirPDF key={id} url={`/cotizaciones/${id}/pdf`} archivo={`cotizacion-${cotizacion.id}-v${version.numero}.pdf`} />
+            {!publica && <>
+              <p>Emite una nueva versión para compartir un enlace con PDF público.</p>
+              {!version.enviada && <form action={marcarEnviada.bind(null, id)}>
+                <button className="secundario">Marcar como enviada</button>
+              </form>}
+            </>}
+            {ultima && <form action={crearVersion.bind(null, id)}><button className="secundario">Crear nueva versión</button></form>}
+          </>}
+          {cotizacion.versiones.length > 1 && <nav className="flex flex-wrap gap-3" aria-label="Historial de versiones">
+            {cotizacion.versiones.map((item) => <Link key={item.id} href={`/cotizaciones/${item.id}`}
+              aria-current={item.id === id ? "page" : undefined} className="secundario">Versión {item.numero}</Link>)}
+          </nav>}
+          {cotizacion.historialAceptaciones.length > 0 && <section className="space-y-3">
+              <h2 className="subtitulo">Historial de aceptaciones</h2>
+              <ul className="space-y-2">
+                {cotizacion.historialAceptaciones.map((evento) => (
+                  <li key={evento.id} className="text-base">
+                    <Link className="enlace inline-flex min-h-12 items-center" href={`/cotizaciones/${evento.version.id}`}>Versión {evento.version.numero}</Link>
+                    {" · "}{evento.usuario?.nombre ?? "Usuario sin registrar"}
+                    {" · "}{evento.registradaEn ? fechaAceptacion.format(evento.registradaEn) : "Fecha sin registrar"}
+                  </li>
+                ))}
+              </ul>
+            </section>}
+          <Link href="/cotizaciones" className="enlace inline-flex min-h-12 items-center">Volver a Guardadas</Link>
+        </div>
+      </details>}
     </section>
   );
 }

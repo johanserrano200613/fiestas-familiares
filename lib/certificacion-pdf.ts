@@ -10,18 +10,18 @@ export const patronCodigoPDF = /^[a-f0-9]{32}$/;
 const directorio = () => process.env.FIESTAS_PDF_DIR ?? path.resolve("data/pdfs");
 export const hashPDF = (archivo: Buffer) => createHash("sha256").update(archivo).digest("hex");
 
-function rutaPDF(codigo: string) {
+function rutaPDF(codigo: string, publico = false) {
   if (!patronCodigoPDF.test(codigo)) throw new Error("Código de PDF inválido.");
-  return path.join(directorio(), codigo + ".pdf");
+  return path.join(/* turbopackIgnore: true */ directorio(), codigo + (publico ? ".publico.pdf" : ".pdf"));
 }
 
-export async function archivoEmitido(codigo: string, hash: string) {
-  const archivo = await readFile(rutaPDF(codigo));
+export async function archivoEmitido(codigo: string, hash: string, publico = false) {
+  const archivo = await readFile(/* turbopackIgnore: true */ rutaPDF(codigo, publico));
   if (hashPDF(archivo) !== hash) throw new Error("El PDF guardado no coincide con su huella.");
   return archivo;
 }
 
-export async function certificarPDF(version: Parameters<typeof generarPDF>[0]) {
+export function enlacePublicoPDF(codigo: string) {
   const configurada = process.env.FIESTAS_URL_PUBLICA;
   if (!configurada) throw new ErrorFormulario("Pide al administrador configurar la URL pública del PDF.");
   const base = URL.parse(configurada);
@@ -29,20 +29,30 @@ export async function certificarPDF(version: Parameters<typeof generarPDF>[0]) {
       (base.protocol !== "https:" && !(base.protocol === "http:" && ["localhost", "127.0.0.1"].includes(base.hostname)))) {
     throw new ErrorFormulario("La URL pública del PDF debe ser un origen HTTPS.");
   }
+  return new URL("/verificar/" + codigo, base).href;
+}
+
+export async function certificarPDF(version: Parameters<typeof generarPDF>[0]) {
   const codigoPDF = randomBytes(16).toString("hex");
-  const enlace = new URL("/verificar/" + codigoPDF, base).href;
+  const enlace = enlacePublicoPDF(codigoPDF);
   const qr = await QRCode.toBuffer(enlace, { width: 240, errorCorrectionLevel: "M" });
-  const archivo = await generarPDF(version, {
+  const certificacion = {
     qr, enlace, codigoCorto: codigoPDF.slice(0, 12).toUpperCase(), ...(await leerImagenesPDF()),
-  });
+  };
+  const original = await generarPDF(version, certificacion);
+  const publico = await generarPDF({
+    ...version, cliente: "", telefono: "", lugar: "",
+  }, certificacion);
   await mkdir(directorio(), { recursive: true, mode: 0o700 });
-  // El archivo se escribe antes de hacer visible la certificación en SQLite.
-  const destino = await open(rutaPDF(codigoPDF), "wx", 0o600);
-  try {
-    await destino.writeFile(archivo);
-    await destino.sync();
-  } finally {
-    await destino.close();
+  // Las dos copias quedan listas antes de publicar el código en SQLite.
+  for (const [archivo, esPublico] of [[original, false], [publico, true]] as const) {
+    const destino = await open(/* turbopackIgnore: true */ rutaPDF(codigoPDF, esPublico), "wx", 0o600);
+    try {
+      await destino.writeFile(archivo);
+      await destino.sync();
+    } finally {
+      await destino.close();
+    }
   }
-  return { codigoPDF, sha256PDF: hashPDF(archivo) };
+  return { codigoPDF, sha256PDF: hashPDF(original), sha256PDFPublico: hashPDF(publico) };
 }

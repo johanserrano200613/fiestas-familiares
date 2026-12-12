@@ -243,11 +243,12 @@ try {
   await siguiente.click();
   await pagina.getByRole("button", { name: "Emitir y generar PDF" }).click();
   await expect(pagina.getByText("Versión 1 · Emitida")).toBeVisible();
-  await expect(pagina.getByText("+573001234567")).toBeVisible();
-  await expect(pagina.getByText("$ 415.000", { exact: true })).toBeVisible();
-  await expect(pagina.getByText("$ 315.000", { exact: true })).toBeVisible();
+  await expect(pagina.getByText("+573001234567", { exact: true })).toHaveCount(0);
+  await comprobarAncho(pagina, 390);
+  await expect(pagina.getByText("Total $ 415.000", { exact: true })).toBeVisible();
 
-  const enlace = await pagina.getByRole("link", { name: "Abrir chat de WhatsApp" }).getAttribute("href");
+  const enviarWhatsApp = pagina.getByRole("link", { name: "Enviar por WhatsApp", exact: true });
+  const enlace = await enviarWhatsApp.getAttribute("href");
   assert.match(enlace, /^https:\/\/wa\.me\/573001234567\?text=/);
   const respuestaPDF = await pagina.request.get("/cotizaciones/1/pdf");
   assert.equal(respuestaPDF.status(), 200);
@@ -260,6 +261,8 @@ try {
   assert.deepEqual(pdf, await (await pagina.request.get("/cotizaciones/1/pdf")).body());
   assert.deepEqual(pdf, await readFile(resolve(env.FIESTAS_PDF_DIR, certificado.codigoPDF + ".pdf")));
   const publico = "/verificar/" + certificado.codigoPDF;
+  assert(new URL(enlace).searchParams.get("text").includes(origen + publico));
+  assert.match(new URL(enlace).searchParams.get("text"), /^Hola, .*cotización N.º 1/);
   const respuestaPublica = await fetch(origen + publico, { headers: { "x-fiestas-ip": "198.51.100.11" } });
   assert.equal(respuestaPublica.status, 200);
   const vista = await respuestaPublica.text();
@@ -268,6 +271,19 @@ try {
   assert(!vista.includes("573001234567") && !vista.includes("Café Origen"));
   const clientePrivado = sqlite.prepare("SELECT cliente FROM Version WHERE id = 1").get().cliente;
   assert(!vista.includes(clientePrivado));
+  assert(vista.includes("Ver o descargar PDF"));
+  const pdfPublico = await fetch(origen + publico + "?pdf", { headers: { "x-fiestas-ip": "198.51.100.11" } });
+  assert.equal(pdfPublico.status, 200);
+  assert.equal(pdfPublico.headers.get("content-type"), "application/pdf");
+  const bytesPublicos = Buffer.from(await pdfPublico.arrayBuffer());
+  assert.equal(hash(bytesPublicos), sqlite.prepare("SELECT sha256PDFPublico FROM Version WHERE id = 1").get().sha256PDFPublico);
+  await writeFile(pdfRuta, bytesPublicos);
+  try {
+    const contenido = execFileSync("pdftotext", [pdfRuta, "-"], { encoding: "utf8" });
+    assert(!contenido.includes("573001234567") && !contenido.includes(clientePrivado) && !contenido.includes("Café Origen"));
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
   const invalido = origen + "/verificar/" + "0".repeat(32);
   for (let i = 0; i < 30; i++) {
     assert.equal((await fetch(invalido, { headers: { "x-fiestas-ip": "198.51.100.12" } })).status, 404);
@@ -284,11 +300,27 @@ try {
     if (error.code !== "ENOENT") throw error;
     console.log("pdftotext no está instalado. Se verificaron el formato y la firma del PDF.");
   }
-  await pagina.getByRole("button", { name: "Compartir por WhatsApp" }).click();
+  const opciones = pagina.getByText("Más opciones", { exact: true });
+  await expect(pagina.getByRole("link", { name: "Descargar PDF" })).toBeHidden();
+  await opciones.click();
+  await pagina.getByRole("button", { name: "Compartir PDF", exact: true }).click();
   await expect.poll(() => pagina.evaluate(() => window.pdfCompartido)).toEqual({
     archivo: "cotizacion-1-v1.pdf", firma: "%PDF-",
   });
-  await pagina.getByRole("button", { name: "Marcar como enviada" }).click();
+  await opciones.click();
+  await movil.route("https://wa.me/**", (ruta) => ruta.fulfill({ body: "WhatsApp de prueba" }));
+  async function volverDeWhatsApp() {
+    const [chat] = await Promise.all([pagina.waitForEvent("popup"), enviarWhatsApp.click()]);
+    await chat.close();
+    await pagina.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(pagina.getByText("¿Ya la enviaste?")).toBeVisible();
+  }
+  await volverDeWhatsApp();
+  await pagina.getByRole("button", { name: "No", exact: true }).click();
+  await expect(pagina.getByText("¿Ya la enviaste?")).toBeHidden();
+  assert.equal(sqlite.prepare("SELECT enviada FROM Version WHERE id = 1").get().enviada, null);
+  await volverDeWhatsApp();
+  await pagina.getByRole("button", { name: "Sí", exact: true }).click();
   await expect(pagina.getByText("Versión 1 · Enviada")).toBeVisible();
 
   const escritorio = await navegador.newContext({ baseURL: origen, viewport: { width: 820, height: 1180 }, isMobile: true, hasTouch: true });
@@ -307,8 +339,8 @@ try {
   await admin.getByRole("button", { name: "Guardar servicio" }).click();
   await expect(admin.getByRole("heading", { name: "Catálogo de flores y alquiler" })).toBeVisible();
   await admin.goto("/cotizaciones/1");
-  await expect(admin.getByRole("button", { name: "Compartir por WhatsApp" })).toHaveCount(0);
-  await expect(admin.getByRole("link", { name: "Compartir por WhatsApp" })).toBeVisible();
+  await expect(admin.getByRole("link", { name: "Enviar por WhatsApp" })).toBeVisible();
+  await admin.getByText("Más opciones", { exact: true }).click();
   await expect(admin.getByRole("link", { name: "Descargar PDF" })).toBeVisible();
 
   await admin.goto("/configuracion-pdf");
@@ -318,6 +350,7 @@ try {
   await expect(admin.getByText("Imágenes guardadas para futuras emisiones.")).toBeVisible();
   assert.deepEqual(pdf, await (await pagina.request.get("/cotizaciones/1/pdf")).body());
 
+  await opciones.click();
   await pagina.getByRole("button", { name: "Crear nueva versión" }).click();
   await expect(pagina.getByText("Versión 2 · Borrador")).toBeVisible();
   await pagina.getByRole("button", { name: "Agregados (3)", exact: true }).click();
@@ -334,8 +367,10 @@ try {
   assert.equal(hash(pdf2), certificado2.sha256PDF);
   const imagenesEnPDF = (archivo) => [...archivo.toString("latin1").matchAll(/\/Subtype \/Image\b/g)].length;
   assert(imagenesEnPDF(pdf2) >= imagenesEnPDF(pdf) + 2);
-  await pagina.getByRole("button", { name: "Marcar como enviada" }).click();
+  await volverDeWhatsApp();
+  await pagina.getByRole("button", { name: "Sí", exact: true }).click();
   await expect(pagina.getByText("Versión 2 · Enviada")).toBeVisible();
+  await opciones.click();
   await pagina.getByRole("link", { name: "Versión 1", exact: true }).click();
   await pagina.getByRole("button", { name: "Marcar como aceptada" }).click();
   await expect(pagina.getByText("Versión 1 · Aceptada por el cliente")).toBeVisible();
@@ -348,6 +383,7 @@ try {
   assert.equal(sqlite.prepare("SELECT precioCobrado FROM Linea WHERE versionId = 2 AND orden = 0").get().precioCobrado, 320000);
   assert.equal(sqlite.prepare("SELECT precioBase FROM Servicio WHERE nombre = 'Sonido para evento'").get().precioBase, 390000);
 
+  await opciones.click();
   await expect(pagina.getByRole("heading", { name: "Historial de aceptaciones" })).toBeVisible();
   const historial = () => sqlite.prepare("SELECT versionId, usuarioId, registradaEn FROM AceptacionCotizacion ORDER BY id").all();
   const tiaId = sqlite.prepare("SELECT id FROM Usuario WHERE login = 'tía'").get().id;
