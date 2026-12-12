@@ -11,6 +11,9 @@ User=fiestas
 Group=fiestas
 WorkingDirectory=/opt/fiestas/app
 Environment=NODE_ENV=production
+Environment=FIESTAS_PDF_DIR=/var/lib/fiestas/pdfs
+Environment=FIESTAS_CONFIG_PDF=/var/lib/fiestas/configuracion-pdf.json
+Environment=FIESTAS_IMAGENES_PDF=/var/lib/fiestas/imagenes-pdf.json
 Environment=FIESTAS_PROXY_CONFIABLE=1
 EnvironmentFile=/opt/fiestas/app.env
 ExecStart=/usr/bin/env node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000

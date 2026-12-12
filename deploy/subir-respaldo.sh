@@ -7,9 +7,11 @@ umask 077
 
 temporal=$(mktemp -d)
 trap 'rm -rf -- "$temporal"' EXIT
-nombre="fiestas-$(date -u +%Y-%m-%dT%H%M%SZ)-${temporal##*.}.sqlite.age"
-node scripts/respaldo.mjs /var/lib/fiestas/fiestas.sqlite "$temporal/copia.sqlite"
-age -r "$FIESTAS_AGE_RECIPIENT" -o "$temporal/$nombre" "$temporal/copia.sqlite"
+nombre="fiestas-$(date -u +%Y-%m-%dT%H%M%SZ)-${temporal##*.}.tar.gz.age"
+mkdir "$temporal/datos"
+node scripts/respaldo.mjs /var/lib/fiestas/fiestas.sqlite "$temporal/datos/copia.sqlite"
+node scripts/archivos-respaldo.mjs "$temporal/datos" "${FIESTAS_PDF_DIR:-/var/lib/fiestas/pdfs}"
+tar -cz -C "$temporal/datos" . | age -r "$FIESTAS_AGE_RECIPIENT" -o "$temporal/$nombre"
 
 # La cuenta de la VM crea objetos nuevos. gcloud verifica la transferencia.
 gcloud --quiet storage cp --if-generation-match=0 "$temporal/$nombre" \

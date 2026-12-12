@@ -17,7 +17,9 @@ const fechaEmision = new Intl.DateTimeFormat("es-CO", {
 });
 const compactar = (texto: string) => texto.replace(/\s+/g, " ").trim();
 
-export async function generarPDF(version: DatosPDF) {
+type Certificacion = { qr: Buffer; codigoCorto: string; enlace: string; sello?: Buffer; firma?: Buffer };
+
+export async function generarPDF(version: DatosPDF, certificacion?: Certificacion) {
   const negocio = await leerConfiguracionPDF();
   const recursos = path.resolve("public/serranos");
   const logo = process.env.FIESTAS_LOGO_PDF ?? path.join(recursos, "logo.png");
@@ -147,11 +149,18 @@ export async function generarPDF(version: DatosPDF) {
   escribir(cop(total), xTotal + 62, y + 88, anchoTotal - 74,
     { fuente: "Gilda", tamaño: 18, align: "right", tinta: color.terracota });
 
-  // Reserva física para QR, sello y firma en la última página.
   y += altoCierre + 14;
-  for (const [x, anchoCaja] of [[margen, 70], [margen + 82, 78], [margen + 172, ancho - 172]]) {
-    doc.save().dash(2, { space: 3 }).roundedRect(x, y, anchoCaja, 65, 5)
-      .lineWidth(0.6).stroke(color.contorno).restore();
+  if (certificacion) {
+    doc.image(certificacion.qr, margen, y, { fit: [52, 52], link: certificacion.enlace });
+    escribir(certificacion.codigoCorto, margen, y + 53, 74, { tamaño: 8 });
+    if (certificacion.sello) doc.image(certificacion.sello, margen + 94, y, { fit: [86, 62] });
+    if (certificacion.firma) doc.image(certificacion.firma, margen + 207, y, { fit: [185, 62] });
+  } else {
+    // Conserva el espacio de los diseños históricos.
+    for (const [x, anchoCaja] of [[margen, 70], [margen + 82, 78], [margen + 172, ancho - 172]]) {
+      doc.save().dash(2, { space: 3 }).roundedRect(x, y, anchoCaja, 65, 5)
+        .lineWidth(0.6).stroke(color.contorno).restore();
+    }
   }
 
   const { count } = doc.bufferedPageRange();

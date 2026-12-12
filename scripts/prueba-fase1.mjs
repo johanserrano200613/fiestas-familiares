@@ -12,6 +12,7 @@ import { chromium, devices, expect } from "@playwright/test";
 const base = resolve("data", `prueba-${process.pid}.sqlite`);
 const pdfRuta = base + ".pdf";
 const copiaRuta = base + ".copia";
+const conjuntoRuta = base + ".respaldo";
 const baseAnterior = base + ".anterior";
 const env = {
   ...process.env,
@@ -19,6 +20,9 @@ const env = {
   NEXT_TELEMETRY_DISABLED: "1",
   // Simula el encabezado que sobrescribe el proxy de confianza en producción.
   FIESTAS_PROXY_CONFIABLE: "1",
+  FIESTAS_PDF_DIR: base + ".pdfs",
+  FIESTAS_IMAGENES_PDF: base + ".imagenes.json",
+  FIESTAS_CONFIG_PDF: base + ".configuracion.json",
 };
 const node = process.execPath;
 let servidor;
@@ -129,6 +133,7 @@ try {
   const puerto = temporal.address().port;
   await new Promise((resolver) => temporal.close(resolver));
   const origen = `http://127.0.0.1:${puerto}`;
+  env.FIESTAS_URL_PUBLICA = "http://127.0.0.1:" + puerto;
   servidor = spawn(node, ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(puerto)], { env, stdio: "inherit" });
   let listo = false;
   for (let intento = 0; intento < 50; intento++) {
@@ -249,10 +254,30 @@ try {
   assert.equal(respuestaPDF.headers()["content-type"], "application/pdf");
   const pdf = await respuestaPDF.body();
   assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
+  const certificado = sqlite.prepare("SELECT codigoPDF, sha256PDF FROM Version WHERE id = 1").get();
+  assert.match(certificado.codigoPDF, /^[a-f0-9]{32}$/);
+  assert.equal(hash(pdf), certificado.sha256PDF);
+  assert.deepEqual(pdf, await (await pagina.request.get("/cotizaciones/1/pdf")).body());
+  assert.deepEqual(pdf, await readFile(resolve(env.FIESTAS_PDF_DIR, certificado.codigoPDF + ".pdf")));
+  const publico = "/verificar/" + certificado.codigoPDF;
+  const respuestaPublica = await fetch(origen + publico, { headers: { "x-fiestas-ip": "198.51.100.11" } });
+  assert.equal(respuestaPublica.status, 200);
+  const vista = await respuestaPublica.text();
+  assert.match(vista, /Cotización N.º 1 · versión 1/);
+  assert.match(vista, /415.000/);
+  assert(!vista.includes("573001234567") && !vista.includes("Café Origen"));
+  const clientePrivado = sqlite.prepare("SELECT cliente FROM Version WHERE id = 1").get().cliente;
+  assert(!vista.includes(clientePrivado));
+  const invalido = origen + "/verificar/" + "0".repeat(32);
+  for (let i = 0; i < 30; i++) {
+    assert.equal((await fetch(invalido, { headers: { "x-fiestas-ip": "198.51.100.12" } })).status, 404);
+  }
+  assert.equal((await fetch(invalido, { headers: { "x-fiestas-ip": "198.51.100.12" } })).status, 429);
+  assert.equal((await fetch(origen + publico, { headers: { "x-fiestas-ip": "198.51.100.11" } })).status, 200);
   await writeFile(pdfRuta, pdf);
   try {
     const contenido = execFileSync("pdftotext", [pdfRuta, "-"], { encoding: "utf8" });
-    for (const fragmento of ["Cotización #1", "Café Origen", "31/12/2026", "Incluye:", "Total: $ 415.000", "Anticipo solicitado: $ 100.000", "Saldo previsto: $ 315.000"]) {
+    for (const fragmento of ["Cotización N.º 1 · versión 1", "Café Origen", "31/12/2026", "Total", "$ 415.000", "Anticipo", "$ 100.000", "Saldo", "$ 315.000", certificado.codigoPDF.slice(0, 12).toUpperCase()]) {
       assert(contenido.includes(fragmento), "Texto esperado en el PDF: " + fragmento);
     }
   } catch (error) {
@@ -286,6 +311,13 @@ try {
   await expect(admin.getByRole("link", { name: "Compartir por WhatsApp" })).toBeVisible();
   await expect(admin.getByRole("link", { name: "Descargar PDF" })).toBeVisible();
 
+  await admin.goto("/configuracion-pdf");
+  await admin.locator('input[name="sello"]').setInputFiles("public/serranos/logo.png");
+  await admin.locator('input[name="firma"]').setInputFiles("public/happy-day/logo.png");
+  await admin.getByRole("button", { name: "Guardar imágenes" }).click();
+  await expect(admin.getByText("Imágenes guardadas para futuras emisiones.")).toBeVisible();
+  assert.deepEqual(pdf, await (await pagina.request.get("/cotizaciones/1/pdf")).body());
+
   await pagina.getByRole("button", { name: "Crear nueva versión" }).click();
   await expect(pagina.getByText("Versión 2 · Borrador")).toBeVisible();
   await pagina.getByRole("button", { name: "Agregados (3)", exact: true }).click();
@@ -296,6 +328,12 @@ try {
   await siguiente.click();
   await pagina.getByRole("button", { name: "Emitir y generar PDF" }).click();
   await expect(pagina.getByText("Versión 2 · Emitida")).toBeVisible();
+  const certificado2 = sqlite.prepare("SELECT codigoPDF, sha256PDF FROM Version WHERE id = 2").get();
+  assert.notEqual(certificado2.codigoPDF, certificado.codigoPDF);
+  const pdf2 = await (await pagina.request.get("/cotizaciones/2/pdf")).body();
+  assert.equal(hash(pdf2), certificado2.sha256PDF);
+  const imagenesEnPDF = (archivo) => [...archivo.toString("latin1").matchAll(/\/Subtype \/Image\b/g)].length;
+  assert(imagenesEnPDF(pdf2) >= imagenesEnPDF(pdf) + 2);
   await pagina.getByRole("button", { name: "Marcar como enviada" }).click();
   await expect(pagina.getByText("Versión 2 · Enviada")).toBeVisible();
   await pagina.getByRole("link", { name: "Versión 1", exact: true }).click();
@@ -485,7 +523,11 @@ try {
   assert.equal(restaurada.prepare("SELECT versionAceptadaId FROM Cotizacion").get().versionAceptadaId, 2);
   assert.equal(restaurada.prepare("SELECT COUNT(*) AS total FROM Version").get().total, 2);
   restaurada.close();
-  console.log("Fase 1 verificada en Chromium: accesos, bloqueos, restablecimiento, aceptaciones, PDF y restauración SQLite.");
+  await mkdir(conjuntoRuta);
+  await writeFile(resolve(conjuntoRuta, "copia.sqlite"), await readFile(copiaRuta));
+  execFileSync(node, ["scripts/archivos-respaldo.mjs", conjuntoRuta, env.FIESTAS_PDF_DIR], { env, stdio: "inherit" });
+  execFileSync(node, ["scripts/archivos-respaldo.mjs", conjuntoRuta], { stdio: "inherit" });
+  console.log("Prueba en Chromium completada: cotizaciones, accesos, PDF certificado, privacidad y restauración.");
 } finally {
   await navegador?.close();
   if (servidor?.exitCode === null) {
@@ -493,5 +535,5 @@ try {
     await once(servidor, "exit");
   }
   sqlite?.close();
-  await Promise.all([base, base + "-wal", base + "-shm", base + "-journal", pdfRuta, copiaRuta, baseAnterior].map((ruta) => rm(ruta, { force: true })));
+  await Promise.all([base, base + "-wal", base + "-shm", base + "-journal", pdfRuta, copiaRuta, baseAnterior, conjuntoRuta, env.FIESTAS_PDF_DIR, env.FIESTAS_IMAGENES_PDF, env.FIESTAS_CONFIG_PDF].map((ruta) => rm(ruta, { force: true, recursive: true })));
 }

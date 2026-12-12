@@ -20,7 +20,7 @@ function prefijoPareja(login: string) {
   return "pareja:" + huella(login) + ":";
 }
 
-async function ipConfiable() {
+export async function ipConfiable() {
   // Caddy sobrescribe este encabezado. Next escucha solo en loopback en producción.
   if (process.env.FIESTAS_PROXY_CONFIABLE !== "1") return null;
   const ip = (await headers()).get("x-fiestas-ip")?.trim();

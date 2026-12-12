@@ -1,5 +1,7 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
+import { guardarImagenesPDF } from "../../lib/imagenes-pdf";
 import { exigirRol } from "../../lib/auth";
 import { escribirConfiguracionPDF } from "../../lib/configuracion-pdf";
 import { ErrorFormulario, texto } from "../../lib/validacion";
@@ -20,6 +22,18 @@ export async function guardarConfiguracionPDF(_anterior: string, form: FormData)
       condiciones,
     });
     return "Configuración guardada.";
+  } catch (error) {
+    if (error instanceof ErrorFormulario) return error.message;
+    throw error;
+  }
+}
+
+export async function actualizarImagenesPDF(_anterior: string, form: FormData) {
+  await exigirRol("ADMIN");
+  try {
+    await guardarImagenesPDF(form);
+    revalidatePath("/configuracion-pdf");
+    return "Imágenes guardadas para futuras emisiones.";
   } catch (error) {
     if (error instanceof ErrorFormulario) return error.message;
     throw error;

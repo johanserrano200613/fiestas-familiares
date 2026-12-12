@@ -91,6 +91,8 @@ model Version {
   descuento             Int
   anticipo              Int
   emitida               DateTime?
+  codigoPDF             String?                @unique
+  sha256PDF             String?
   enviada               DateTime?
   revision              Int                    @default(0)
   lineas                Linea[]

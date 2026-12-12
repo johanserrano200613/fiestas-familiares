@@ -66,9 +66,24 @@ Con la base de demostración puedes volver a ejecutar `npm run db:demo` para act
 
 Entra como ADMIN y abre **Menú → Configuración del PDF** para editar el nombre,
 la actividad, el contacto y las condiciones. Abre una cotización emitida y
-descarga su PDF para revisar los cambios. En esta entrega las descargas usan
-la configuración vigente. Los espacios para QR, sello y firma se reservan al
-final del documento.
+emite una cotización nueva para revisar el resultado. En el mismo menú puedes
+cargar o quitar el sello y la firma (PNG o JPEG, hasta 500 KB por imagen).
+Las versiones certificadas conservan el archivo de la emisión y sus imágenes.
+Las versiones históricas se pueden descargar con el diseño vigente. Emite
+una nueva versión para obtener el QR y la verificación pública.
+
+Antes del despliegue, respalda SQLite y configura
+`FIESTAS_URL_PUBLICA="https://cotizar.tudominio.com"` en `/opt/fiestas/app.env`.
+En desarrollo puedes usar `http://localhost:3000`. Aplica `npm run db:migrate`
+como el usuario `fiestas` durante la ventana de actualización. El servicio
+guarda los PDF en `/var/lib/fiestas/pdfs`, y las imágenes del ADMIN en
+`/var/lib/fiestas/imagenes-pdf.json`. En desarrollo se guardan en `data/`.
+
+Después de emitir, descarga el PDF dos veces y compara los archivos con
+`sha256sum`. Abre el QR sin iniciar sesión y comprueba número, versión, fecha,
+total, vigencia y estado. Verifica que el nombre, teléfono y lugar del cliente
+no aparezcan. El límite de la ruta es de 30 solicitudes por minuto por IP
+cuando el proxy es confiable. Su contador vive en el proceso de la VM.
 
 En la VM, añade `FIESTAS_CONFIG_PDF="/var/lib/fiestas/configuracion-pdf.json"`
 a `/opt/fiestas/app.env` para conservar los cambios entre despliegues. El logo
@@ -156,12 +171,21 @@ Instala `deploy/Caddyfile` en `/etc/caddy/Caddyfile` y cambia `fiestas.example.c
    FIESTAS_AGE_RECIPIENT=age1...
    ```
 
-4. Instala `deploy/fiestas-respaldo.service` y `deploy/fiestas-respaldo.timer` en `/etc/systemd/system/`. Ejecuta `sudo systemctl daemon-reload`, `sudo systemctl start fiestas-respaldo.service` y revisa `sudo journalctl -u fiestas-respaldo.service -n 30`. Desde el equipo administrador lista `gs://BUCKET/sqlite/` con `gcloud storage ls` y verifica un objeto `.sqlite.age`. Activa el temporizador con `sudo systemctl enable --now fiestas-respaldo.timer` y revisa `systemctl list-timers fiestas-respaldo.timer`. Corre a las **3:15 a. m. de Colombia**.
-5. Al instalar y **cada mes**, ejecuta desde el equipo con acceso de lectura, `gcloud`, `age` y `sqlite3`:
+4. Instala `deploy/fiestas-respaldo.service` y `deploy/fiestas-respaldo.timer` en `/etc/systemd/system/`. Ejecuta `sudo systemctl daemon-reload`, `sudo systemctl start fiestas-respaldo.service` y revisa `sudo journalctl -u fiestas-respaldo.service -n 30`. Desde el equipo administrador lista `gs://BUCKET/sqlite/` con `gcloud storage ls` y verifica un objeto `.tar.gz.age`. Activa el temporizador con `sudo systemctl enable --now fiestas-respaldo.timer` y revisa `systemctl list-timers fiestas-respaldo.timer`. Corre a las **3:15 a. m. de Colombia**.
+5. Al instalar y **cada mes**, ejecuta desde el equipo con acceso de lectura, `gcloud`, `age`, `tar` y Node.js 24:
 
    ```bash
-   bash deploy/probar-restauracion.sh gs://BUCKET/sqlite/ARCHIVO.sqlite.age /ruta/fiestas-privada.age
+   bash deploy/probar-restauracion.sh gs://BUCKET/sqlite/ARCHIVO.tar.gz.age /ruta/fiestas-privada.age
    ```
+
+   Las copias nuevas incluyen `copia.sqlite`, los PDF referenciados por ese
+   snapshot y, si existen, configuración, imágenes y logo personalizado. La
+   prueba también admite los respaldos históricos `.sqlite.age` y comprueba
+   la huella de cada PDF certificado. En una restauración real, descifra y
+   extrae en un directorio temporal privado. Restaura juntos la base y el
+   directorio `pdfs/`, con propietario `fiestas:fiestas` y sin acceso público.
+   Copia los archivos de configuración e imágenes a sus rutas persistentes
+   y reinstala el logo personalizado en la ruta de `FIESTAS_LOGO_PDF` si aplica.
 
    Comprueba que sale con código 0 y que los recuentos de cotizaciones y versiones son razonables para la fecha del respaldo. Registra la fecha y el nombre de la copia verificada. Para una recuperación real, descarga y descifra en un área protegida, comprueba `PRAGMA integrity_check`, detén la app, conserva la base anterior y sus auxiliares WAL/SHM fuera de la ruta activa, instala la copia como `fiestas.sqlite` con propietario `fiestas:fiestas` y permisos `0600`, aplica las migraciones compatibles y reinicia. Verifica una cotización y su PDF.
 

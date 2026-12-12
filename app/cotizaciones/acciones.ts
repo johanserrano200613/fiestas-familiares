@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { exigirRol } from "../../lib/auth";
 import { incluirVersion, leerCotizacion } from "../../lib/cotizacion";
+import { certificarPDF } from "../../lib/certificacion-pdf";
 import { db } from "../../lib/db";
 import { ErrorFormulario } from "../../lib/validacion";
 
@@ -21,20 +22,31 @@ export async function guardarCotizacion(id: number | null, revision: number, _er
     const { cabecera, lineas } = await leerCotizacion(form, anterior);
     const emitida = form.get("operacion") === "emitir" ? new Date() : null;
 
-    if (anterior) {
-      // Borrar y reponer líneas es una sola operación. La revisión evita sobrescribir otro guardado.
-      const version = await db.version.update({
-        where: { id: anterior.id, revision, emitida: null },
-        data: { ...cabecera, emitida, revision: { increment: 1 }, lineas: { deleteMany: {}, create: lineas } },
-      });
-      versionId = version.id;
-    } else {
-      const cotizacion = await db.cotizacion.create({
-        data: { creadorId: usuario.id, versiones: { create: { ...cabecera, numero: 1, emitida, lineas: { create: lineas } } } },
-        select: { versiones: { select: { id: true } } },
-      });
-      versionId = cotizacion.versiones[0].id;
-    }
+    versionId = await db.$transaction(async (tx) => {
+      // La revisión evita sobrescribir otro guardado del mismo borrador.
+      const version = anterior
+        ? await tx.version.update({
+          where: { id: anterior.id, revision, emitida: null },
+          data: { ...cabecera, emitida, revision: { increment: 1 }, lineas: { deleteMany: {}, create: lineas } },
+        })
+        : (await tx.cotizacion.create({
+          data: { creadorId: usuario.id, versiones: { create: { ...cabecera, numero: 1, emitida, lineas: { create: lineas } } } },
+          include: { versiones: true },
+        })).versiones[0];
+
+      if (emitida) {
+        let datos;
+        try {
+          datos = await certificarPDF({ ...version, lineas });
+        } catch (error) {
+          if (error instanceof ErrorFormulario) throw error;
+          console.error("Falló la creación del PDF certificado", version.id, error);
+          throw new ErrorFormulario("No se pudo guardar el PDF. Puedes volver a intentar la emisión.");
+        }
+        await tx.version.update({ where: { id: version.id }, data: datos });
+      }
+      return version.id;
+    }, { timeout: 15_000 });
   } catch (error) {
     if (error instanceof ErrorFormulario) return error.message;
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {

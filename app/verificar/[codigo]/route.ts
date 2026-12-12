@@ -1,0 +1,59 @@
+import { db } from "../../../lib/db";
+import { patronCodigoPDF } from "../../../lib/certificacion-pdf";
+import { fechaColombia, cop } from "../../../lib/formato";
+import { ipConfiable } from "../../../lib/limite-pin";
+
+const consultas = new Map<string, number>();
+let proximoMinuto = 0;
+
+function responder(contenido: string, status = 200) {
+  return new Response(`<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Verificar cotización</title><main>${contenido}</main></html>`, {
+    status,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+      "X-Robots-Tag": "noindex, nofollow",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+      ...(status === 429 ? { "Retry-After": "60" } : {}),
+    },
+  });
+}
+
+export async function GET(_request: Request, { params }: { params: Promise<{ codigo: string }> }) {
+  const ahora = Date.now();
+  if (ahora >= proximoMinuto) {
+    consultas.clear();
+    proximoMinuto = ahora + 60_000;
+  }
+  const ip = await ipConfiable() ?? "sin-proxy";
+  const veces = consultas.get(ip) ?? 0;
+  if (veces >= 30 || (!veces && consultas.size >= 10_000)) {
+    return responder("<h1>Demasiadas consultas</h1><p>Intenta de nuevo en un minuto.</p>", 429);
+  }
+  consultas.set(ip, veces + 1);
+  const { codigo } = await params;
+  const version = patronCodigoPDF.test(codigo) ? await db.version.findUnique({
+    where: { codigoPDF: codigo },
+    select: {
+      id: true, cotizacionId: true, numero: true, emitida: true, enviada: true, vigencia: true,
+      descuento: true, sha256PDF: true,
+      cotizacion: { select: { versionAceptadaId: true } },
+      lineas: { select: { cantidad: true, precioCobrado: true } },
+    },
+  }) : null;
+  if (!version?.emitida || !version.sha256PDF) {
+    return responder("<h1>Cotización no encontrada</h1><p>Comprueba el enlace del PDF.</p>", 404);
+  }
+  const hoy = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Bogota" }).format(new Date());
+  const estado = version.cotizacion.versionAceptadaId === version.id ? "Aceptada"
+    : version.vigencia < hoy ? "Vencida" : version.enviada ? "Enviada" : "Emitida";
+  const total = version.lineas.reduce((suma, linea) => suma + linea.cantidad * linea.precioCobrado, 0) - version.descuento;
+  const fecha = new Intl.DateTimeFormat("es-CO", { timeZone: "America/Bogota", dateStyle: "medium" }).format(version.emitida);
+  // Solo se muestran datos numéricos, fechas validadas y estados definidos por el servidor.
+  const vigencia = /^\d{4}-\d{2}-\d{2}$/.test(version.vigencia) ? fechaColombia(version.vigencia) : "—";
+  return responder(`<h1>Cotización N.º ${version.cotizacionId} · versión ${version.numero}</h1><dl>
+    <dt>Emisión</dt><dd>${fecha}</dd><dt>Total</dt><dd>${cop(total)}</dd>
+    <dt>Vigencia hasta</dt><dd>${vigencia}</dd><dt>Estado</dt><dd>${estado}</dd></dl>`);
+}

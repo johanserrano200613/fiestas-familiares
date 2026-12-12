@@ -13,6 +13,7 @@ WorkingDirectory=/opt/fiestas/app
 StateDirectory=fiestas-respaldo
 StateDirectoryMode=0700
 Environment=CLOUDSDK_CONFIG=/var/lib/fiestas-respaldo
+EnvironmentFile=/opt/fiestas/app.env
 EnvironmentFile=/etc/fiestas-respaldo.env
 ExecStart=/bin/bash deploy/subir-respaldo.sh
 UMask=0077
