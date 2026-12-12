@@ -10,6 +10,7 @@ import { enlacePublicoPDF } from "../../../lib/certificacion-pdf";
 import { EnviarWhatsApp } from "../enviar-whatsapp";
 import { CompartirPDF } from "../compartir";
 import { ConfirmarGuardado } from "../borrador-local";
+import { GuardarPlantilla } from "../guardar-plantilla";
 import { FormularioCotizacion } from "../formulario";
 
 const fechaAceptacion = new Intl.DateTimeFormat("es-CO", {
@@ -52,7 +53,7 @@ export default async function DetalleCotizacion({ params }: { params: Promise<{ 
         {version.enviada && !aceptada && <AceptarVersion key={`${id}-${ultimoEvento ?? "sin-aceptar"}`}
           id={id} numero={version.numero} anterior={anterior} eventoAnteriorId={ultimoEvento} />}
       </>}
-      {(version.emitida || cotizacion.versiones.length > 1) && <details className="panel">
+      <details className="panel">
         <summary className="flex min-h-12 cursor-pointer items-center font-semibold">Más opciones</summary>
         <div className="space-y-3 pt-2">
           {version.emitida && <>
@@ -65,6 +66,7 @@ export default async function DetalleCotizacion({ params }: { params: Promise<{ 
             </>}
             {ultima && <form action={crearVersion.bind(null, id)}><button className="secundario">Crear nueva versión</button></form>}
           </>}
+          {version.lineas.some((linea) => linea.servicioId !== null) && <GuardarPlantilla id={id} />}
           {cotizacion.versiones.length > 1 && <nav className="flex flex-wrap gap-3" aria-label="Historial de versiones">
             {cotizacion.versiones.map((item) => <Link key={item.id} href={`/cotizaciones/${item.id}`}
               aria-current={item.id === id ? "page" : undefined} className="secundario">Versión {item.numero}</Link>)}
@@ -83,7 +85,7 @@ export default async function DetalleCotizacion({ params }: { params: Promise<{ 
             </section>}
           <Link href="/cotizaciones" className="enlace inline-flex min-h-12 items-center">Volver a Guardadas</Link>
         </div>
-      </details>}
+      </details>
     </section>
   );
 }

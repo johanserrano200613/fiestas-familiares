@@ -13,11 +13,17 @@ function vigenciaEnSieteDias() {
 
 export default async function NuevaCotizacion() {
   const usuario = await exigirRol("TIA", "ADMIN");
-  const servicios = await db.servicio.findMany({ where: { activo: true }, orderBy: [{ categoria: "asc" }, { nombre: "asc" }] });
+  const [servicios, plantillas] = await Promise.all([
+    db.servicio.findMany({ where: { activo: true }, orderBy: [{ categoria: "asc" }, { nombre: "asc" }] }),
+    db.plantillaCotizacion.findMany({
+      orderBy: { nombre: "asc" },
+      select: { id: true, nombre: true, lineas: { orderBy: { id: "asc" }, select: { servicioId: true, cantidad: true } } },
+    }),
+  ]);
   return (
     <section className="space-y-5">
       <h1 className="titulo">Nueva cotización</h1>
-      <FormularioCotizacion usuarioId={usuario.id} servicios={servicios} vigenciaInicial={vigenciaEnSieteDias()} />
+      <FormularioCotizacion usuarioId={usuario.id} servicios={servicios} plantillas={plantillas} vigenciaInicial={vigenciaEnSieteDias()} />
     </section>
   );
 }

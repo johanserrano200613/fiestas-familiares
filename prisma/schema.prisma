@@ -61,6 +61,7 @@ model Servicio {
   activo        Boolean  @default(true)
   ejemplo       Boolean  @default(false)
   lineas        Linea[]
+  lineasPlantilla LineaPlantilla[]
 }
 
 model Cotizacion {
@@ -136,4 +137,22 @@ model AceptacionCotizacion {
   registradaEn DateTime?
 
   @@index([cotizacionId, id])
+}
+
+
+model PlantillaCotizacion {
+  id     Int             @id @default(autoincrement())
+  nombre String          @unique
+  lineas LineaPlantilla[]
+}
+
+model LineaPlantilla {
+  id          Int                 @id @default(autoincrement())
+  plantillaId Int
+  plantilla   PlantillaCotizacion @relation(fields: [plantillaId], references: [id], onDelete: Cascade)
+  servicioId  Int
+  servicio    Servicio            @relation(fields: [servicioId], references: [id], onDelete: Restrict)
+  cantidad    Int
+
+  @@index([plantillaId])
 }

@@ -62,6 +62,15 @@ Detén la app, ejecuta `node scripts/respaldo.mjs /ruta/fiestas.sqlite /ruta/fie
 
 Con la base de demostración puedes volver a ejecutar `npm run db:demo` para actualizar las cuentas que aún tenían PIN de ejemplo.
 
+## Plantillas de cotización
+
+En una cotización guardada, abre **Más opciones → Guardar como plantilla** y
+ponle un nombre. La plantilla guarda los servicios de catálogo y sus cantidades.
+En **Nueva cotización → Usar plantilla** toca el nombre para agregar las líneas
+con los precios vigentes. Puedes cambiar sus cantidades o precios como en
+cualquier cotización. Los servicios desactivados se omiten con un aviso y los
+que requieren confirmar precio siguen pendientes de revisión.
+
 ## Diseño del PDF de cotización
 
 Entra como ADMIN y abre **Menú → Configuración del PDF** para editar el nombre,

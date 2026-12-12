@@ -25,12 +25,26 @@ export type LineaFormulario = {
   baseCatalogo?: number | null;
 };
 
+type Plantilla = { id: number; nombre: string; lineas: { servicioId: number; cantidad: number }[] };
+
+function prepararLinea(clave: number, servicio?: ServicioCotizable, cantidad = 1): LineaFormulario {
+  const precio = servicio?.precioBase?.toString() ?? "";
+  return {
+    clave, servicioId: servicio?.id ?? null, descripcion: servicio?.nombre ?? "",
+    unidad: servicio?.unidad ?? "", incluye: servicio?.incluye ?? "",
+    precioBase: precio, precioCobrado: precio, cantidad: String(cantidad),
+    minimo: servicio?.minimo ?? null, maximo: servicio?.maximo ?? null,
+    ejemplo: servicio?.ejemplo ?? false, baseCatalogo: servicio?.precioBase,
+  };
+}
+
 function prepararBusqueda(texto: string) {
   return texto.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-CO");
 }
 
-export function FormularioCotizacion({ servicios, version, vigenciaInicial, usuarioId }: {
+export function FormularioCotizacion({ servicios, plantillas = [], version, vigenciaInicial, usuarioId }: {
   servicios: ServicioCotizable[];
+  plantillas?: Plantilla[];
   usuarioId: number;
   version?: Version & { lineas: Linea[] };
   vigenciaInicial?: string;
@@ -60,6 +74,7 @@ export function FormularioCotizacion({ servicios, version, vigenciaInicial, usua
     if (resultado) try { sessionStorage.removeItem(guardadoPendiente); } catch { /* Almacenamiento opcional. */ }
     return resultado;
   }, "");
+  const [avisoPlantilla, mostrarAvisoPlantilla] = useState("");
   const [panel, mostrarPanel] = useState(false);
   const [abiertas, cambiarAbiertas] = useState<number[]>([]);
   const [listo, activarGuardado] = useState(false);
@@ -155,16 +170,34 @@ export function FormularioCotizacion({ servicios, version, vigenciaInicial, usua
 
   function agregar(servicio?: ServicioCotizable) {
     const clave = siguienteClave.current++;
-    cambiarLineas((actuales) => actuales.length >= 50 ? actuales : [...actuales, {
-      clave, servicioId: servicio?.id ?? null, descripcion: servicio?.nombre ?? "",
-      unidad: servicio?.unidad ?? "", incluye: servicio?.incluye ?? "",
-      precioBase: servicio?.precioBase?.toString() ?? "", precioCobrado: servicio?.precioBase?.toString() ?? "",
-      cantidad: "1", minimo: servicio?.minimo ?? null, maximo: servicio?.maximo ?? null,
-      ejemplo: servicio?.ejemplo ?? false,
-      baseCatalogo: servicio?.precioBase,
-    }]);
+    cambiarLineas((actuales) => actuales.length >= 50 ? actuales : [...actuales, prepararLinea(clave, servicio)]);
     if (!servicio || servicio.precioBase === null) {
       cambiarAbiertas((actuales) => [...actuales, clave]);
+      mostrarPanel(true);
+    }
+  }
+
+  function aplicarPlantilla(plantilla: Plantilla) {
+    const disponibles = plantilla.lineas.flatMap(({ servicioId, cantidad }) => {
+      const servicio = servicios.find((item) => item.id === servicioId);
+      return servicio ? [{ servicio, cantidad }] : [];
+    });
+    if (!disponibles.length) {
+      mostrarAvisoPlantilla("Los servicios de esta plantilla ya no están disponibles.");
+      return;
+    }
+    if (lineas.length + disponibles.length > 50) {
+      mostrarAvisoPlantilla("La plantilla supera el máximo de 50 líneas para esta cotización.");
+      return;
+    }
+    const nuevas = disponibles.map(({ servicio, cantidad }) => prepararLinea(siguienteClave.current++, servicio, cantidad));
+    cambiarLineas((actuales) => [...actuales, ...nuevas]);
+    mostrarAvisoPlantilla(disponibles.length < plantilla.lineas.length
+      ? "Plantilla agregada. Se omitieron los servicios fuera del catálogo."
+      : "Plantilla agregada con los precios del catálogo.");
+    const sinPrecio = nuevas.filter((linea) => !linea.precioCobrado);
+    if (sinPrecio.length) {
+      cambiarAbiertas((actuales) => [...actuales, ...sinPrecio.map((linea) => linea.clave)]);
       mostrarPanel(true);
     }
   }
@@ -242,6 +275,16 @@ export function FormularioCotizacion({ servicios, version, vigenciaInicial, usua
               <button type="button" className="enlace min-h-12 text-sm" disabled={lineas.length >= 50} onClick={() => agregar()}><span aria-hidden="true">+</span> Agregar línea libre</button>
 
             </div>
+            {plantillas.length > 0 && <details className="rounded-2xl border border-contorno px-3">
+              <summary className="flex min-h-12 cursor-pointer items-center font-semibold">Usar plantilla</summary>
+              <ul className="grid gap-2 pb-3 sm:grid-cols-2">
+                {plantillas.map((plantilla) => <li key={plantilla.id}>
+                  <button type="button" className="secundario w-full break-words"
+                    onClick={() => aplicarPlantilla(plantilla)}>{plantilla.nombre}</button>
+                </li>)}
+              </ul>
+            </details>}
+            {avisoPlantilla && <p role="status">{avisoPlantilla}</p>}
             {lineas.length >= 50 && <p className="aviso">Llegaste al máximo de 50 líneas.</p>}
             {visibles.length === 0 && <p className="text-piedra">No hay servicios que coincidan con la búsqueda.</p>}
             <ul className="grid gap-2 lg:grid-cols-2">

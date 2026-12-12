@@ -364,6 +364,33 @@ try {
   await admin.getByText("Más opciones", { exact: true }).click();
   await expect(admin.getByRole("link", { name: "Descargar PDF" })).toBeVisible();
 
+  await admin.getByText("Guardar como plantilla", { exact: true }).click();
+  await admin.getByLabel("Nombre de la plantilla").fill("Montaje de prueba");
+  await admin.getByRole("button", { name: "Guardar plantilla" }).click();
+  await expect(admin.getByText("Plantilla guardada.")).toBeVisible();
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS total FROM LineaPlantilla").get().total, 2);
+  const nuevaPlantilla = await escritorio.newPage();
+  await nuevaPlantilla.setViewportSize({ width: 390, height: 844 });
+  await nuevaPlantilla.goto("/cotizaciones/nueva");
+  await nuevaPlantilla.getByText("Usar plantilla", { exact: true }).click();
+  await nuevaPlantilla.getByRole("button", { name: "Montaje de prueba", exact: true }).click();
+  await expect(nuevaPlantilla.getByText("Plantilla agregada con los precios del catálogo.")).toBeVisible();
+  await expect(nuevaPlantilla.getByRole("button", { name: "Agregados (2)", exact: true })).toBeVisible();
+  const totalPlantilla = nuevaPlantilla.getByRole("status", { name: "Total de la cotización" });
+  await expect(totalPlantilla).toHaveText("$ 390.000");
+  const baseAcordada = nuevaPlantilla.getByLabel("Precio base acordado para esta cotización (COP)");
+  await expect(baseAcordada).toHaveValue("");
+  await baseAcordada.fill("90000");
+  await nuevaPlantilla.getByLabel("Precio unitario cobrado").fill("90000");
+  await expect(totalPlantilla).toHaveText("$ 480.000");
+  await comprobarAncho(nuevaPlantilla, 390);
+  await nuevaPlantilla.getByRole("button", { name: "Siguiente", exact: true }).click();
+  await expect(nuevaPlantilla.getByLabel("Nombre del cliente", { exact: true })).toHaveValue("");
+  await nuevaPlantilla.evaluate(() => {
+    for (const clave of Object.keys(localStorage)) if (clave.startsWith("serranos:cotizacion:") && clave.includes(":nueva:")) localStorage.removeItem(clave);
+  });
+  await nuevaPlantilla.close();
+
   await admin.goto("/configuracion-pdf");
   await admin.getByLabel("Nombre del negocio").fill("Happy Day Pruebas");
   await admin.getByLabel("Logo del negocio").setInputFiles("public/serranos/logo.png");
