@@ -33,7 +33,7 @@ export default async function DetalleCotizacion({ params }: { params: Promise<{ 
     orderBy: [{ categoria: "asc" }, { nombre: "asc" }],
   });
   const estado = aceptada ? "Aceptada por el cliente" : version.enviada ? "Enviada" : version.emitida ? "Emitida" : "Borrador";
-  const publica = version.codigoPDF && version.sha256PDFPublico ? enlacePublicoPDF(version.codigoPDF) : null;
+  const publica = version.codigoCliente && version.sha256PDFPublico ? enlacePublicoPDF(version.codigoCliente, "c") : null;
   const mensaje = `Hola, ${version.cliente}. Te comparto la cotización N.º ${cotizacion.id}.${publica ? "\n" + publica : ""}`;
   const whatsapp = `https://wa.me/${version.telefono.replace(/^\+/, "")}?text=${encodeURIComponent(mensaje)}`;
 

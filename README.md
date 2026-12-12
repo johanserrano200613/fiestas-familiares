@@ -65,17 +65,22 @@ Con la base de demostración puedes volver a ejecutar `npm run db:demo` para act
 ## Diseño del PDF de cotización
 
 Entra como ADMIN y abre **Menú → Configuración del PDF** para editar el nombre,
-la actividad, el contacto y las condiciones. Abre una cotización emitida y
-emite una cotización nueva para revisar el resultado. En el mismo menú puedes
-cargar o quitar el sello y la firma (PNG o JPEG, hasta 500 KB por imagen).
-Las versiones certificadas conservan el archivo de la emisión y sus imágenes.
-Las emisiones nuevas guardan además una copia pública sin los campos de
-nombre, teléfono y lugar del cliente. WhatsApp comparte el enlace de
-verificación del cliente. El botón **Ver o descargar PDF** abre esa copia
-y el respaldo incluye ambas. Para compartir por enlace una cotización
-emitida antes de este cambio, emite una nueva versión.
-Las versiones históricas se pueden descargar con el diseño vigente. Emite
-una nueva versión para obtener el QR y la verificación pública.
+el logo, la actividad, el contacto y las condiciones. El encabezado y el PDF
+usan la misma configuración. En el mismo menú puedes cargar o quitar el sello
+y la firma (PNG o JPEG, hasta 500 KB por imagen). Emite una nueva versión para
+ver la configuración actual. Los documentos certificados conservan los archivos
+guardados al emitir.
+
+Las emisiones nuevas guardan una copia pública sin los campos de nombre,
+teléfono y lugar del cliente. WhatsApp comparte el enlace `/c/{codigo}`, con
+el botón **Ver o descargar PDF**. El QR conserva su enlace independiente en
+`/verificar/{codigo}`. Ambas rutas comparten el límite por IP y el respaldo
+incluye las dos copias del PDF.
+
+La migración asigna enlaces a las versiones que ya tienen copia pública.
+Para versiones sin copia pública, emite una nueva versión. Los enlaces
+anteriores de verificación muestran el resumen. Para descargar el PDF,
+comparte el enlace del cliente que aparece al enviar por WhatsApp.
 
 Antes del despliegue, respalda SQLite y configura
 `FIESTAS_URL_PUBLICA="https://cotizar.tudominio.com"` en `/opt/fiestas/app.env`.

@@ -1,7 +1,7 @@
 import path from "node:path";
 import PDFDocument from "pdfkit";
 import type { VersionCompleta } from "./cotizacion";
-import { leerConfiguracionPDF } from "./configuracion-pdf";
+import { leerConfiguracionPDF, logoDelNegocio } from "./configuracion-pdf";
 import { calcularTotales, cop, fechaColombia } from "./formato";
 
 type LineaPDF = VersionCompleta["lineas"][number] & { precioNormalPaquete?: number };
@@ -22,11 +22,12 @@ type Certificacion = { qr: Buffer; codigoCorto: string; enlace: string; sello?: 
 export async function generarPDF(version: DatosPDF, certificacion?: Certificacion) {
   const negocio = await leerConfiguracionPDF();
   const recursos = path.resolve("public/serranos");
-  const logo = process.env.FIESTAS_LOGO_PDF ?? path.join(recursos, "logo.png");
+  const recursoLogo = await logoDelNegocio(negocio);
+  const logo = typeof recursoLogo === "string" ? path.join(process.cwd(), "public", recursoLogo) : recursoLogo;
   const titulo = `Cotización N.º ${version.cotizacionId} · versión ${version.numero}`;
   const doc = new PDFDocument({
     size: "A4", margin: margen, bufferPages: true,
-    info: { Title: `${titulo} | Serrano's`, Author: "Serrano's", Subject: "Cotización de servicios" },
+    info: { Title: `${titulo} | ${negocio.nombre}`, Author: negocio.nombre, Subject: "Cotización de servicios" },
   });
   const resultado = new Promise<Buffer>((resolver, rechazar) => {
     const partes: Buffer[] = [];
@@ -81,7 +82,8 @@ export async function generarPDF(version: DatosPDF, certificacion?: Certificacio
 
   encabezado();
   const mitad = (ancho - 40) / 2;
-  const cliente = compactar(version.cliente) + (version.telefono ? "\n" + version.telefono : "");
+  const telefono = version.telefono.replace(/^\+57(\d{3})(\d{3})(\d{4})$/, "+57 $1 $2 $3");
+  const cliente = [compactar(version.cliente), telefono].filter(Boolean).join("\n");
   const evento = [version.fechaEvento && fechaColombia(version.fechaEvento),
     version.lugar && compactar(version.lugar)].filter(Boolean).join("\n") || "Por definir";
   doc.font("Inter").fontSize(10);
@@ -128,34 +130,42 @@ export async function generarPDF(version: DatosPDF, certificacion?: Certificacio
 
   const { subtotal, total, saldo } = calcularTotales(version.lineas, version.descuento, version.anticipo);
   doc.font("Inter").fontSize(10);
-  const altoCierre = Math.max(132, 48 + doc.heightOfString(negocio.condiciones, { width: mitad }));
+  const condiciones = negocio.condiciones.trim();
+  const altoCierre = condiciones ? Math.max(132, 48 + doc.heightOfString(condiciones, { width: mitad })) : 132;
   if (y + altoCierre + 100 > limite) {
     doc.addPage();
     encabezado();
   }
   y += 14;
-  doc.roundedRect(margen, y, mitad + 24, altoCierre, 8).fill(color.papel);
-  escribir("Condiciones", margen + 13, y + 12, mitad, { fuente: "Gilda", tamaño: 18 });
-  if (negocio.condiciones) escribir(negocio.condiciones, margen + 13, y + 39, mitad, { tinta: color.gris });
-  const xTotal = margen + mitad + 36;
+  if (condiciones) {
+    doc.roundedRect(margen, y, mitad + 24, altoCierre, 8).fill(color.papel);
+    escribir("Condiciones", margen + 13, y + 12, mitad, { fuente: "Gilda", tamaño: 18 });
+    escribir(condiciones, margen + 13, y + 39, mitad, { tinta: color.gris });
+  }
+  const xTotal = condiciones ? margen + mitad + 36 : margen;
   const anchoTotal = margen + ancho - xTotal;
   doc.roundedRect(xTotal, y, anchoTotal, altoCierre, 8).fill(color.rosa);
-  for (const [i, [etiqueta, valor]] of [
-    ["Subtotal", subtotal], ["Descuento", version.descuento], ["Anticipo", version.anticipo], ["Saldo", saldo],
-  ].entries()) {
-    escribir(String(etiqueta), xTotal + 12, y + 11 + i * 16, 63);
-    escribir(cop(Number(valor)), xTotal + 77, y + 11 + i * 16, anchoTotal - 89, { align: "right" });
+  const resumen = [
+    { etiqueta: "Subtotal", valor: subtotal, arriba: 11 },
+    { etiqueta: "Descuento", valor: version.descuento, arriba: 27 },
+    { etiqueta: "Total", valor: total, arriba: 47 },
+    { etiqueta: "Anticipo", valor: version.anticipo, arriba: 87 },
+    { etiqueta: "Saldo", valor: saldo, arriba: 103 },
+  ];
+  for (const { etiqueta, valor, arriba } of resumen) {
+    const destacado = etiqueta === "Total";
+    const estilo = destacado ? { fuente: "Gilda", tamaño: 19, tinta: color.terracota } : {};
+    escribir(etiqueta, xTotal + 12, y + arriba, 63, estilo);
+    escribir(cop(valor), xTotal + 77, y + arriba, anchoTotal - 89, { ...estilo, align: "right" });
   }
-  escribir("Total", xTotal + 12, y + 90, 50, { fuente: "Gilda", tamaño: 17 });
-  escribir(cop(total), xTotal + 62, y + 88, anchoTotal - 74,
-    { fuente: "Gilda", tamaño: 18, align: "right", tinta: color.terracota });
 
   y += altoCierre + 14;
   if (certificacion) {
     doc.image(certificacion.qr, margen, y, { fit: [52, 52], link: certificacion.enlace });
     escribir(certificacion.codigoCorto, margen, y + 53, 74, { tamaño: 8 });
-    if (certificacion.sello) doc.image(certificacion.sello, margen + 94, y, { fit: [86, 62] });
-    if (certificacion.firma) doc.image(certificacion.firma, margen + 207, y, { fit: [185, 62] });
+    escribir("Escanea para verificar esta cotización", margen + 64, y + 12, 121, { tamaño: 9, tinta: color.gris });
+    if (certificacion.sello) doc.image(certificacion.sello, margen + 199, y, { fit: [86, 62] });
+    if (certificacion.firma) doc.image(certificacion.firma, margen + 302, y, { fit: [185, 62] });
   } else {
     // Conserva el espacio de los diseños históricos.
     for (const [x, anchoCaja] of [[margen, 70], [margen + 82, 78], [margen + 172, ancho - 172]]) {
@@ -169,7 +179,7 @@ export async function generarPDF(version: DatosPDF, certificacion?: Certificacio
     doc.switchToPage(i);
     const pie = doc.page.height - 58;
     regla(pie);
-    escribir("Serrano’s", margen, pie + 5, ancho / 2, { tamaño: 8, tinta: color.gris });
+    escribir(negocio.nombre, margen, pie + 5, ancho / 2, { tamaño: 8, tinta: color.gris });
     escribir(`Página ${i + 1} de ${count}`, margen + ancho / 2, pie + 5, ancho / 2,
       { tamaño: 8, tinta: color.gris, align: "right" });
   }

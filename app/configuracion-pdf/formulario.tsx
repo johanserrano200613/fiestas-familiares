@@ -4,7 +4,7 @@ import { useActionState, useState } from "react";
 import type { negocioInicial } from "../../lib/configuracion-pdf";
 import { actualizarImagenesPDF, guardarConfiguracionPDF } from "./acciones";
 
-export function FormularioConfiguracionPDF({ datos }: { datos: typeof negocioInicial }) {
+export function FormularioConfiguracionPDF({ datos, logoPropio }: { datos: typeof negocioInicial; logoPropio: boolean }) {
   const [mensaje, guardar, pendiente] = useActionState(guardarConfiguracionPDF, "");
   const [campos, cambiarCampos] = useState(datos);
   return (
@@ -13,6 +13,8 @@ export function FormularioConfiguracionPDF({ datos }: { datos: typeof negocioIni
       <label>Actividad<input name="actividad" value={campos.actividad} onChange={(evento) => cambiarCampos({ ...campos, actividad: evento.target.value })} maxLength={75} /></label>
       <label>Contacto del negocio<input name="contacto" value={campos.contacto} onChange={(evento) => cambiarCampos({ ...campos, contacto: evento.target.value })} maxLength={75} /></label>
       <label>Condiciones<textarea name="condiciones" value={campos.condiciones} onChange={(evento) => cambiarCampos({ ...campos, condiciones: evento.target.value })} maxLength={500} rows={6} /></label>
+      <label>Logo del negocio<input name="logo" type="file" accept="image/png,image/jpeg" /></label>
+      {logoPropio && <label><input name="quitar-logo" type="checkbox" /> Restablecer logo predeterminado</label>}
       <button className="primario" disabled={pendiente}>{pendiente ? "Guardando…" : "Guardar configuración"}</button>
       {mensaje && <p role="status">{mensaje}</p>}
     </form>

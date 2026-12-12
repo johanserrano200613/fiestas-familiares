@@ -21,7 +21,7 @@ export async function archivoEmitido(codigo: string, hash: string, publico = fal
   return archivo;
 }
 
-export function enlacePublicoPDF(codigo: string) {
+export function enlacePublicoPDF(codigo: string, ruta: "verificar" | "c" = "verificar") {
   const configurada = process.env.FIESTAS_URL_PUBLICA;
   if (!configurada) throw new ErrorFormulario("Pide al administrador configurar la URL pública del PDF.");
   const base = URL.parse(configurada);
@@ -29,7 +29,7 @@ export function enlacePublicoPDF(codigo: string) {
       (base.protocol !== "https:" && !(base.protocol === "http:" && ["localhost", "127.0.0.1"].includes(base.hostname)))) {
     throw new ErrorFormulario("La URL pública del PDF debe ser un origen HTTPS.");
   }
-  return new URL("/verificar/" + codigo, base).href;
+  return new URL(`/${ruta}/${codigo}`, base).href;
 }
 
 export async function certificarPDF(version: Parameters<typeof generarPDF>[0]) {
@@ -54,5 +54,7 @@ export async function certificarPDF(version: Parameters<typeof generarPDF>[0]) {
       await destino.close();
     }
   }
-  return { codigoPDF, sha256PDF: hashPDF(original), sha256PDFPublico: hashPDF(publico) };
+  let codigoCliente = randomBytes(16).toString("hex");
+  while (codigoCliente === codigoPDF) codigoCliente = randomBytes(16).toString("hex");
+  return { codigoPDF, codigoCliente, sha256PDF: hashPDF(original), sha256PDFPublico: hashPDF(publico) };
 }

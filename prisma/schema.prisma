@@ -92,6 +92,7 @@ model Version {
   anticipo              Int
   emitida               DateTime?
   codigoPDF             String?                @unique
+  codigoCliente         String?                @unique
   sha256PDF             String?
   sha256PDFPublico      String?
   enviada               DateTime?

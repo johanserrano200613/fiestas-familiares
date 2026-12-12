@@ -108,6 +108,15 @@ async function probarMigraciones() {
     assert.deepEqual(Object.values(anterior.prepare(
       "SELECT versionId, usuarioId, registradaEn FROM AceptacionCotizacion",
     ).get()), [3, 1, 1797000000000]);
+    for (const ruta of ["202612120001_pdf_certificado", "202612120002_pdf_publico"]) {
+      anterior.exec(await readFile(`prisma/migrations/${ruta}/migration.sql`, "utf8"));
+    }
+    anterior.exec("UPDATE Version SET codigoPDF = 'codigo-qr-anterior', sha256PDF = 'privado', sha256PDFPublico = 'publico' WHERE id = 3");
+    anterior.exec(await readFile("prisma/migrations/202612120003_enlace_cliente/migration.sql", "utf8"));
+    const migrada = anterior.prepare("SELECT codigoPDF, codigoCliente, sha256PDFPublico FROM Version WHERE id = 3").get();
+    assert.equal(migrada.codigoPDF, "codigo-qr-anterior");
+    assert.equal(migrada.sha256PDFPublico, "publico");
+    assert.match(migrada.codigoCliente, /^[a-f0-9]{32}$/);
   } finally {
     anterior.close();
   }
@@ -255,12 +264,20 @@ try {
   assert.equal(respuestaPDF.headers()["content-type"], "application/pdf");
   const pdf = await respuestaPDF.body();
   assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
-  const certificado = sqlite.prepare("SELECT codigoPDF, sha256PDF FROM Version WHERE id = 1").get();
+  const certificado = sqlite.prepare("SELECT codigoPDF, codigoCliente, sha256PDF FROM Version WHERE id = 1").get();
   assert.match(certificado.codigoPDF, /^[a-f0-9]{32}$/);
   assert.equal(hash(pdf), certificado.sha256PDF);
   assert.deepEqual(pdf, await (await pagina.request.get("/cotizaciones/1/pdf")).body());
   assert.deepEqual(pdf, await readFile(resolve(env.FIESTAS_PDF_DIR, certificado.codigoPDF + ".pdf")));
-  const publico = "/verificar/" + certificado.codigoPDF;
+  assert.match(certificado.codigoCliente, /^[a-f0-9]{32}$/);
+  assert.notEqual(certificado.codigoPDF, certificado.codigoCliente);
+  const verificar = "/verificar/" + certificado.codigoPDF;
+  const publico = "/c/" + certificado.codigoCliente;
+  const consultaVerificar = await fetch(origen + verificar, { headers: { "x-fiestas-ip": "198.51.100.11" } });
+  assert.equal(consultaVerificar.status, 200);
+  assert(!(await consultaVerificar.text()).includes("Ver o descargar PDF"));
+  assert.equal((await fetch(origen + "/c/" + certificado.codigoPDF + "?pdf")).status, 404);
+  assert.equal((await fetch(origen + "/verificar/" + certificado.codigoCliente)).status, 404);
   assert(new URL(enlace).searchParams.get("text").includes(origen + publico));
   assert.match(new URL(enlace).searchParams.get("text"), /^Hola, .*cotización N.º 1/);
   const respuestaPublica = await fetch(origen + publico, { headers: { "x-fiestas-ip": "198.51.100.11" } });
@@ -284,15 +301,19 @@ try {
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
-  const invalido = origen + "/verificar/" + "0".repeat(32);
+  const invalido = origen + "/c/" + "0".repeat(32) + "?pdf";
   for (let i = 0; i < 30; i++) {
     assert.equal((await fetch(invalido, { headers: { "x-fiestas-ip": "198.51.100.12" } })).status, 404);
   }
-  assert.equal((await fetch(invalido, { headers: { "x-fiestas-ip": "198.51.100.12" } })).status, 429);
+  assert.equal((await fetch(origen + verificar, { headers: { "x-fiestas-ip": "198.51.100.12" } })).status, 429);
   assert.equal((await fetch(origen + publico, { headers: { "x-fiestas-ip": "198.51.100.11" } })).status, 200);
   await writeFile(pdfRuta, pdf);
   try {
     const contenido = execFileSync("pdftotext", [pdfRuta, "-"], { encoding: "utf8" });
+    assert(!contenido.includes("Condiciones"));
+    assert.match(contenido, /Subtotal[\s\S]*Descuento[\s\S]*Total[\s\S]*Anticipo[\s\S]*Saldo/);
+    assert.match(contenido, /Escanea para verificar\s+esta\s+cotización/);
+    assert(contenido.includes("+57 300 123 4567"));
     for (const fragmento of ["Cotización N.º 1 · versión 1", "Café Origen", "31/12/2026", "Total", "$ 415.000", "Anticipo", "$ 100.000", "Saldo", "$ 315.000", certificado.codigoPDF.slice(0, 12).toUpperCase()]) {
       assert(contenido.includes(fragmento), "Texto esperado en el PDF: " + fragmento);
     }
@@ -344,6 +365,12 @@ try {
   await expect(admin.getByRole("link", { name: "Descargar PDF" })).toBeVisible();
 
   await admin.goto("/configuracion-pdf");
+  await admin.getByLabel("Nombre del negocio").fill("Happy Day Pruebas");
+  await admin.getByLabel("Logo del negocio").setInputFiles("public/serranos/logo.png");
+  await admin.getByRole("button", { name: "Guardar configuración" }).click();
+  await expect(admin.getByText("Configuración guardada.")).toBeVisible();
+  await expect(admin.locator("header")).toContainText("Happy Day Pruebas");
+  await expect(admin.locator("header img")).toHaveAttribute("src", /^data:image\/png;base64,/);
   await admin.locator('input[name="sello"]').setInputFiles("public/serranos/logo.png");
   await admin.locator('input[name="firma"]').setInputFiles("public/happy-day/logo.png");
   await admin.getByRole("button", { name: "Guardar imágenes" }).click();
@@ -365,6 +392,14 @@ try {
   assert.notEqual(certificado2.codigoPDF, certificado.codigoPDF);
   const pdf2 = await (await pagina.request.get("/cotizaciones/2/pdf")).body();
   assert.equal(hash(pdf2), certificado2.sha256PDF);
+  await writeFile(pdfRuta, pdf2);
+  try {
+    const metadatos = execFileSync("pdfinfo", [pdfRuta], { encoding: "utf8" });
+    assert.match(metadatos, /^Title:.*Happy Day Pruebas/m);
+    assert.match(metadatos, /^Author:\s+Happy Day Pruebas/m);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
   const imagenesEnPDF = (archivo) => [...archivo.toString("latin1").matchAll(/\/Subtype \/Image\b/g)].length;
   assert(imagenesEnPDF(pdf2) >= imagenesEnPDF(pdf) + 2);
   await volverDeWhatsApp();
