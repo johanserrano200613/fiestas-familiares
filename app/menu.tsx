@@ -24,6 +24,7 @@ export function Menu({ rol, debeCambiarPin }: { rol: string; debeCambiarPin: boo
           {rol === "ADMIN" && <>
             <Link className="flex min-h-12 items-center rounded-xl px-3 hover:bg-papel" href="/catalogo" onClick={cerrarMenu}>Catálogo</Link>
             <Link className="flex min-h-12 items-center rounded-xl px-3 hover:bg-papel" href="/usuarios" onClick={cerrarMenu}>Usuarios</Link>
+            <Link className="flex min-h-12 items-center rounded-xl px-3 hover:bg-papel" href="/configuracion-pdf" onClick={cerrarMenu}>Configuración del PDF</Link>
           </>}
           <Link className="flex min-h-12 items-center rounded-xl px-3 hover:bg-papel" href="/cambiar-pin" onClick={cerrarMenu}>Cambiar PIN</Link>
         </>}

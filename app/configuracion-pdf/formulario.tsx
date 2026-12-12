@@ -1,0 +1,20 @@
+"use client";
+
+import { useActionState, useState } from "react";
+import type { negocioInicial } from "../../lib/configuracion-pdf";
+import { guardarConfiguracionPDF } from "./acciones";
+
+export function FormularioConfiguracionPDF({ datos }: { datos: typeof negocioInicial }) {
+  const [mensaje, guardar, pendiente] = useActionState(guardarConfiguracionPDF, "");
+  const [campos, cambiarCampos] = useState(datos);
+  return (
+    <form className="grid gap-4" action={guardar}>
+      <label>Nombre del negocio<input name="nombre" value={campos.nombre} onChange={(evento) => cambiarCampos({ ...campos, nombre: evento.target.value })} maxLength={55} required /></label>
+      <label>Actividad<input name="actividad" value={campos.actividad} onChange={(evento) => cambiarCampos({ ...campos, actividad: evento.target.value })} maxLength={75} /></label>
+      <label>Contacto del negocio<input name="contacto" value={campos.contacto} onChange={(evento) => cambiarCampos({ ...campos, contacto: evento.target.value })} maxLength={75} /></label>
+      <label>Condiciones<textarea name="condiciones" value={campos.condiciones} onChange={(evento) => cambiarCampos({ ...campos, condiciones: evento.target.value })} maxLength={500} rows={6} /></label>
+      <button className="primario" disabled={pendiente}>{pendiente ? "Guardando…" : "Guardar configuración"}</button>
+      {mensaje && <p role="status">{mensaje}</p>}
+    </form>
+  );
+}

@@ -62,6 +62,23 @@ Detén la app, ejecuta `node scripts/respaldo.mjs /ruta/fiestas.sqlite /ruta/fie
 
 Con la base de demostración puedes volver a ejecutar `npm run db:demo` para actualizar las cuentas que aún tenían PIN de ejemplo.
 
+## Diseño del PDF de cotización
+
+Entra como ADMIN y abre **Menú → Configuración del PDF** para editar el nombre,
+la actividad, el contacto y las condiciones. Abre una cotización emitida y
+descarga su PDF para revisar los cambios. En esta entrega las descargas usan
+la configuración vigente. Los espacios para QR, sello y firma se reservan al
+final del documento.
+
+En la VM, añade `FIESTAS_CONFIG_PDF="/var/lib/fiestas/configuracion-pdf.json"`
+a `/opt/fiestas/app.env` para conservar los cambios entre despliegues. El logo
+incluido se puede sustituir mediante `FIESTAS_LOGO_PDF` con una ruta absoluta a
+un PNG o JPEG accesible por el servicio. Para desarrollo, la configuración
+se guarda por defecto en `data/configuracion-pdf.json`, excluido del repo.
+
+Las fuentes del PDF se derivan de los WOFF2 de Serrano’s incluidos en
+`public/serranos/`. Las licencias OFL están en ese mismo directorio.
+
 ## Despliegue en Google Compute Engine
 
 ### 1. Proyecto, presupuesto y VM

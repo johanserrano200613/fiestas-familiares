@@ -1,11 +1,30 @@
+import path from "node:path";
 import PDFDocument from "pdfkit";
 import type { VersionCompleta } from "./cotizacion";
+import { leerConfiguracionPDF } from "./configuracion-pdf";
 import { calcularTotales, cop, fechaColombia } from "./formato";
 
-export async function generarPDF(version: VersionCompleta) {
+type LineaPDF = VersionCompleta["lineas"][number] & { precioNormalPaquete?: number };
+type DatosPDF = Pick<VersionCompleta, "cotizacionId" | "numero" | "emitida" | "vigencia" |
+  "cliente" | "telefono" | "fechaEvento" | "lugar" | "descuento" | "anticipo"> &
+  { lineas: Pick<LineaPDF, "descripcion" | "incluye" | "cantidad" | "unidad" | "precioCobrado" | "precioNormalPaquete">[] };
+
+const color = { tinta: "#1F1B17", gris: "#56504A", contorno: "#D5CEC6", papel: "#FBF2EA",
+  rosa: "#F9E3D8", terracota: "#904B3F", verde: "#4E6354" };
+const margen = 42;
+const fechaEmision = new Intl.DateTimeFormat("es-CO", {
+  timeZone: "America/Bogota", dateStyle: "medium",
+});
+const compactar = (texto: string) => texto.replace(/\s+/g, " ").trim();
+
+export async function generarPDF(version: DatosPDF) {
+  const negocio = await leerConfiguracionPDF();
+  const recursos = path.resolve("public/serranos");
+  const logo = process.env.FIESTAS_LOGO_PDF ?? path.join(recursos, "logo.png");
+  const titulo = `Cotización N.º ${version.cotizacionId} · versión ${version.numero}`;
   const doc = new PDFDocument({
-    size: "A4", margin: 45,
-    info: { Title: `Cotización ${version.cotizacionId} - Versión ${version.numero}`, Author: "Fiestas familiares" },
+    size: "A4", margin: margen, bufferPages: true,
+    info: { Title: `${titulo} | Serrano's`, Author: "Serrano's", Subject: "Cotización de servicios" },
   });
   const resultado = new Promise<Buffer>((resolver, rechazar) => {
     const partes: Buffer[] = [];
@@ -13,30 +32,137 @@ export async function generarPDF(version: VersionCompleta) {
     doc.on("end", () => resolver(Buffer.concat(partes)));
     doc.on("error", rechazar);
   });
+  doc.registerFont("Gilda", path.join(recursos, "gilda-pdf.ttf"));
+  doc.registerFont("Inter", path.join(recursos, "inter-pdf.ttf"));
 
-  doc.font("Helvetica-Bold").fontSize(12).fillColor("#29523c").text("Fiestas familiares");
-  doc.moveDown(0.5).fontSize(25).text(`Cotización #${version.cotizacionId}`);
-  doc.font("Helvetica").fontSize(11).fillColor("#24382e");
-  doc.text(`Versión ${version.numero} · Válida hasta el ${fechaColombia(version.vigencia)}`);
-  doc.moveDown().text(`Cliente: ${version.cliente}`).text(`Teléfono: ${version.telefono}`);
-  if (version.fechaEvento) doc.text(`Fecha del evento: ${fechaColombia(version.fechaEvento)}`);
-  if (version.lugar) doc.text(`Lugar: ${version.lugar}`);
-  doc.moveDown();
+  const ancho = doc.page.width - margen * 2;
+  const limite = doc.page.height - 66;
+  const columnaCantidad = margen + ancho - 193;
+  const columnaValor = margen + ancho - 123;
+  let y = margen;
+
+  function escribir(texto: string, x: number, arriba: number, anchoTexto: number, opciones: {
+    fuente?: string; tamaño?: number; tinta?: string; align?: "left" | "right" | "center";
+  } = {}) {
+    const { fuente = "Inter", tamaño = 10, tinta = color.tinta, align = "left" } = opciones;
+    doc.font(fuente).fontSize(tamaño).fillColor(tinta);
+    doc.text(texto, x, arriba, { width: anchoTexto, align });
+    return doc.y;
+  }
+
+  function regla(arriba: number) {
+    doc.moveTo(margen, arriba).lineTo(margen + ancho, arriba).lineWidth(0.65).strokeColor(color.contorno).stroke();
+  }
+
+  function encabezado() {
+    doc.image(logo, margen, margen, { fit: [50, 50], align: "center", valign: "center" });
+    const x = margen + 63;
+    let fin = escribir(negocio.nombre, x, margen, ancho - 63, { fuente: "Gilda", tamaño: 25 });
+    for (const dato of [negocio.actividad, negocio.contacto].filter(Boolean)) {
+      fin = escribir(dato, x, fin + 2, ancho - 63, { tinta: color.gris });
+    }
+    y = Math.max(fin, margen + 50) + 13;
+    regla(y);
+    y = escribir(titulo, margen, y + 12, ancho, { fuente: "Gilda", tamaño: 25, tinta: color.terracota });
+    const emitida = version.emitida ? fechaEmision.format(version.emitida) : "—";
+    y = escribir(`Emisión: ${emitida}    ·    Vigencia hasta: ${fechaColombia(version.vigencia)}`,
+      margen, y + 5, ancho, { tinta: color.gris }) + 16;
+  }
+
+  function cabezalTabla() {
+    doc.roundedRect(margen, y, ancho, 28, 5).fill(color.rosa);
+    escribir("Servicio", margen + 9, y + 8, 220);
+    escribir("Cantidad", columnaCantidad, y + 8, 64, { align: "right" });
+    escribir("Valor", columnaValor, y + 8, 114, { align: "right" });
+    y += 28;
+  }
+
+  encabezado();
+  const mitad = (ancho - 40) / 2;
+  const cliente = compactar(version.cliente) + (version.telefono ? "\n" + version.telefono : "");
+  const evento = [version.fechaEvento && fechaColombia(version.fechaEvento),
+    version.lugar && compactar(version.lugar)].filter(Boolean).join("\n") || "Por definir";
+  doc.font("Inter").fontSize(10);
+  const fichaAlto = 36 + Math.max(doc.heightOfString(cliente, { width: mitad }), doc.heightOfString(evento, { width: mitad }));
+  doc.roundedRect(margen, y, ancho, fichaAlto, 8).fill(color.papel);
+  for (const [etiqueta, valor, x] of [["Preparada para", cliente, margen + 14], ["Evento", evento, margen + mitad + 26]] as const) {
+    escribir(etiqueta, x, y + 11, mitad, { tinta: color.verde });
+    escribir(valor, x, y + 25, mitad);
+  }
+  y += fichaAlto + 16;
+  cabezalTabla();
 
   for (const linea of version.lineas) {
-    if (doc.y > doc.page.height - doc.page.margins.bottom - 95) doc.addPage();
-    doc.font("Helvetica-Bold").text(linea.descripcion);
-    doc.font("Helvetica").text(`${linea.cantidad} × ${cop(linea.precioCobrado)} por ${linea.unidad} = ${cop(linea.precioCobrado * linea.cantidad)}`);
-    doc.text("Incluye: " + linea.incluye).moveDown();
+    const descripcion = compactar(linea.descripcion);
+    const cantidad = `${linea.cantidad}\n${compactar(linea.unidad)}`;
+    const detalle = [compactar(linea.incluye), `${cop(linea.precioCobrado)} por ${compactar(linea.unidad)}`];
+    const valor = cop(linea.precioCobrado * linea.cantidad);
+    const paquete = linea.precioNormalPaquete;
+    if (paquete !== undefined) {
+      detalle.push(`Precio normal: ${cop(paquete * linea.cantidad)} · Precio del paquete: ${valor}`,
+        `Ahorro: ${cop((paquete - linea.precioCobrado) * linea.cantidad)}`);
+    }
+    const anchoDetalle = columnaCantidad - margen - 20;
+    doc.font("Inter").fontSize(11);
+    const altoDescripcion = doc.heightOfString(descripcion, { width: anchoDetalle });
+    doc.fontSize(9);
+    const altoDetalle = doc.heightOfString(detalle.join("\n"), { width: anchoDetalle });
+    const altoCantidad = doc.heightOfString(cantidad, { width: 64 });
+    const alto = Math.max(altoDescripcion + 4 + altoDetalle, altoCantidad) + 20;
+    if (y + alto > limite) {
+      doc.addPage();
+      encabezado();
+      cabezalTabla();
+    }
+    escribir(descripcion, margen + 9, y + 9, anchoDetalle, { tamaño: 11 });
+    escribir(detalle.join("\n"), margen + 9, y + 13 + altoDescripcion, anchoDetalle,
+      { tamaño: 9, tinta: color.gris });
+    escribir(cantidad, columnaCantidad, y + 9, 64, { tamaño: 9, align: "right" });
+    escribir(valor, columnaValor, y + 9, 114, { align: "right" });
+    y += alto;
+    regla(y);
   }
 
   const { subtotal, total, saldo } = calcularTotales(version.lineas, version.descuento, version.anticipo);
-  if (doc.y > doc.page.height - doc.page.margins.bottom - 118) doc.addPage();
-  doc.moveDown(0.5).text(`Subtotal: ${cop(subtotal)}`, { align: "right" });
-  doc.text(`Descuento: ${cop(version.descuento)}`, { align: "right" });
-  doc.font("Helvetica-Bold").fontSize(14).text(`Total: ${cop(total)}`, { align: "right" });
-  doc.font("Helvetica").fontSize(11).text(`Anticipo solicitado: ${cop(version.anticipo)}`, { align: "right" });
-  doc.font("Helvetica-Bold").text(`Saldo previsto: ${cop(saldo)}`, { align: "right" });
+  doc.font("Inter").fontSize(10);
+  const altoCierre = Math.max(132, 48 + doc.heightOfString(negocio.condiciones, { width: mitad }));
+  if (y + altoCierre + 100 > limite) {
+    doc.addPage();
+    encabezado();
+  }
+  y += 14;
+  doc.roundedRect(margen, y, mitad + 24, altoCierre, 8).fill(color.papel);
+  escribir("Condiciones", margen + 13, y + 12, mitad, { fuente: "Gilda", tamaño: 18 });
+  if (negocio.condiciones) escribir(negocio.condiciones, margen + 13, y + 39, mitad, { tinta: color.gris });
+  const xTotal = margen + mitad + 36;
+  const anchoTotal = margen + ancho - xTotal;
+  doc.roundedRect(xTotal, y, anchoTotal, altoCierre, 8).fill(color.rosa);
+  for (const [i, [etiqueta, valor]] of [
+    ["Subtotal", subtotal], ["Descuento", version.descuento], ["Anticipo", version.anticipo], ["Saldo", saldo],
+  ].entries()) {
+    escribir(String(etiqueta), xTotal + 12, y + 11 + i * 16, 63);
+    escribir(cop(Number(valor)), xTotal + 77, y + 11 + i * 16, anchoTotal - 89, { align: "right" });
+  }
+  escribir("Total", xTotal + 12, y + 90, 50, { fuente: "Gilda", tamaño: 17 });
+  escribir(cop(total), xTotal + 62, y + 88, anchoTotal - 74,
+    { fuente: "Gilda", tamaño: 18, align: "right", tinta: color.terracota });
+
+  // Reserva física para QR, sello y firma en la última página.
+  y += altoCierre + 14;
+  for (const [x, anchoCaja] of [[margen, 70], [margen + 82, 78], [margen + 172, ancho - 172]]) {
+    doc.save().dash(2, { space: 3 }).roundedRect(x, y, anchoCaja, 65, 5)
+      .lineWidth(0.6).stroke(color.contorno).restore();
+  }
+
+  const { count } = doc.bufferedPageRange();
+  for (let i = 0; i < count; i++) {
+    doc.switchToPage(i);
+    const pie = doc.page.height - 58;
+    regla(pie);
+    escribir("Serrano’s", margen, pie + 5, ancho / 2, { tamaño: 8, tinta: color.gris });
+    escribir(`Página ${i + 1} de ${count}`, margen + ancho / 2, pie + 5, ancho / 2,
+      { tamaño: 8, tinta: color.gris, align: "right" });
+  }
   doc.end();
   return resultado;
 }
