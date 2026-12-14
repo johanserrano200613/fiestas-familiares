@@ -1,10 +1,11 @@
+import { conEquipo } from "./negocio";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 export const negocioInicial = {
-  nombre: "Happy Day",
-  actividad: "Piñatería · Decoración",
+  nombre: conEquipo() ? "Serrano’s" : "Happy Day",
+  actividad: conEquipo() ? "Floristería · Alquiler" : "Piñatería · Decoración",
   contacto: "",
   condiciones: "",
 };
@@ -34,7 +35,7 @@ export async function escribirConfiguracionPDF(datos: ConfiguracionPDF) {
   }
 }
 
-const logoPorDefecto = "/happy-day/logo.png";
+const logoPorDefecto = conEquipo() ? "/serranos/logo.png" : "/happy-day/logo.png";
 
 export async function logoDelNegocio(datos: ConfiguracionPDF): Promise<Buffer | string> {
   if (datos.logoPNG) return Buffer.from(datos.logoPNG, "base64");

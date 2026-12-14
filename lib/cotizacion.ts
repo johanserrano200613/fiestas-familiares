@@ -46,6 +46,8 @@ function validarFecha(valor: string, conHora: boolean) {
   return fecha.toISOString().startsWith(valor);
 }
 
+import { evaluar } from "./costos";
+
 export async function leerCotizacion(form: FormData, anterior: VersionCompleta | null) {
   const cliente = texto(form.get("cliente"), "cliente", 100);
   const telefono = normalizarTelefono(texto(form.get("telefono"), "teléfono", 40));
@@ -109,5 +111,10 @@ export async function leerCotizacion(form: FormData, anterior: VersionCompleta |
   const { total, saldo } = calcularTotales(lineas, descuento, anticipo);
   if (total < 0) throw new ErrorFormulario("El descuento supera el subtotal.");
   if (saldo < 0) throw new ErrorFormulario("El anticipo supera el total.");
-  return { cabecera: { cliente, telefono, fechaEvento: fechaEvento || null, lugar, vigencia, descuento, anticipo }, lineas };
+  const estimacion = evaluar(capturadas, catalogo, total);
+  if (form.get("operacion") === "emitir" && total <= estimacion.costo) {
+    throw new ErrorFormulario("El precio no deja ganancia sobre los costos conocidos. Revisa los precios o guarda un borrador.");
+  }
+  const costoEstimado = estimacion.faltan ? null : estimacion.costo;
+  return { cabecera: { costoEstimado, cliente, telefono, fechaEvento: fechaEvento || null, lugar, vigencia, descuento, anticipo }, lineas };
 }

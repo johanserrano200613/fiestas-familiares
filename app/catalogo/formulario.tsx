@@ -5,7 +5,8 @@ import type { Servicio } from "../../generated/prisma/client";
 import { MAX_PRECIO } from "../../lib/formato";
 import { guardarServicio } from "./acciones";
 
-export function FormularioServicio({ servicio, responsables }: {
+export function FormularioServicio({ servicio, responsables, equipo }: {
+  equipo: boolean;
   servicio: Servicio | null;
   responsables: { id: number; nombre: string }[];
 }) {
@@ -27,10 +28,19 @@ export function FormularioServicio({ servicio, responsables }: {
         <label>Máximo (COP)<input name="maximo" type="number" inputMode="numeric" min={0} max={MAX_PRECIO} defaultValue={servicio?.maximo ?? ""} /></label>
       </div>
       <label>Qué incluye<textarea name="incluye" rows={3} required maxLength={800} defaultValue={servicio?.incluye} /></label>
-      <label>Responsable<select name="responsable" defaultValue={servicio?.responsableId ?? ""}>
+      <details>
+        <summary className="secundario">Costos internos y montaje</summary>
+        <p className="my-3">Solo para el negocio. Vacío significa pendiente. Usa 0 si no hay ese costo.</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {([["costoUnidad","Costo por unidad (COP)"],["personas","Personas por montaje"],["horas","Horas por persona"],["tarifa","COP por hora y persona"]] as const).map(([campo,titulo]) =>
+            <label key={campo}>{titulo}<input type="number" inputMode="numeric" min={0} name={campo} defaultValue={servicio?.[campo] ?? ""} /></label>)}
+          {equipo && <label>Equipo exclusivo (identificador)<input name="equipo" maxLength={60} placeholder="Ej. Consola 1" defaultValue={servicio?.equipo ?? ""}/></label>}
+        </div>
+      </details>
+      {equipo && <label>Responsable<select name="responsable" defaultValue={servicio?.responsableId ?? ""}>
         <option value="">Por asignar</option>
         {responsables.map((persona) => <option key={persona.id} value={persona.id}>{persona.nombre}</option>)}
-      </select></label>
+      </select></label>}
       <label className="flex items-center gap-2"><input type="checkbox" name="activo" defaultChecked={servicio?.activo ?? true} /> Disponible al cotizar</label>
       <label className="flex items-center gap-2"><input type="checkbox" name="ejemplo" defaultChecked={servicio?.ejemplo ?? false} /> Dato de ejemplo</label>
       {error && <p className="error" role="alert">{error}</p>}

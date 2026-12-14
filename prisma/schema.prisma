@@ -14,6 +14,7 @@ enum Rol {
 }
 
 model Usuario {
+  tareas Tarea[]
   id                    Int                    @id @default(autoincrement())
   nombre                String
   login                 String                 @unique
@@ -48,6 +49,11 @@ model LimitePin {
 }
 
 model Servicio {
+  costoUnidad Int?
+  horas Int?
+  tarifa Int?
+  personas Int?
+  equipo String?
   id            Int      @id @default(autoincrement())
   nombre        String
   categoria     String
@@ -79,6 +85,9 @@ model Cotizacion {
 }
 
 model Version {
+  reserva Reserva?
+  revocado Boolean @default(false)
+  costoEstimado Int?
   id                    Int                    @id @default(autoincrement())
   cotizacionId          Int
   cotizacion            Cotizacion             @relation("Versiones", fields: [cotizacionId], references: [id])
@@ -155,4 +164,38 @@ model LineaPlantilla {
   cantidad    Int
 
   @@index([plantillaId])
+}
+
+model Reserva {
+  versionId Int @id
+  version Version @relation(fields:[versionId], references:[id])
+  dia String
+  limite DateTime
+  confirmada DateTime?
+  coordinador Int
+  recibido Int @default(0)
+  metodo String?
+  excepcion String?
+  tareas Tarea[]
+  equipos Equipo[]
+  @@index([dia])
+}
+
+model Tarea {
+  id Int @id @default(autoincrement())
+  versionId Int
+  reserva Reserva @relation(fields:[versionId], references:[versionId])
+  usuarioId Int
+  usuario Usuario @relation(fields:[usuarioId], references:[id])
+  detalle String
+  respuesta String @default("Pendiente")
+  respondida DateTime?
+  @@unique([versionId, usuarioId])
+}
+
+model Equipo {
+  versionId Int
+  reserva Reserva @relation(fields:[versionId], references:[versionId])
+  nombre String
+  @@id([versionId, nombre])
 }

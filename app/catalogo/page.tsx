@@ -12,7 +12,7 @@ export default async function Catalogo() {
   return (
     <section className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="titulo">Catálogo de flores y alquiler</h1>
+        <h1 className="titulo">Catálogo</h1>
         <Link href="/catalogo/nuevo" className="boton">Agregar servicio</Link>
       </div>
       {servicios.length === 0 && <p className="panel">Aún no hay servicios en el catálogo.</p>}

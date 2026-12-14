@@ -4,11 +4,12 @@ import { startTransition, useActionState, useEffect, useRef, useState } from "re
 import type { Linea, Servicio, Version } from "../../generated/prisma/client";
 import { calcularTotales, cop, fechaColombia, MAX_PRECIO } from "../../lib/formato";
 import { guardarCotizacion } from "./acciones";
+import { evaluar } from "../../lib/costos";
 import { CampoDinero } from "./campo-dinero";
 import { guardadoPendiente, prefijoBorrador } from "./borrador-local";
 import { EditorLinea } from "./linea-editor";
 
-type ServicioCotizable = Pick<Servicio, "id" | "nombre" | "categoria" | "unidad" | "incluye" | "precioBase" | "minimo" | "maximo" | "ejemplo">;
+type ServicioCotizable = Pick<Servicio, "costoUnidad" | "horas" | "personas" | "tarifa" | "id" | "nombre" | "categoria" | "unidad" | "incluye" | "precioBase" | "minimo" | "maximo" | "ejemplo">;
 export type LineaFormulario = {
   clave: number;
   id?: number;
@@ -206,6 +207,7 @@ export function FormularioCotizacion({ servicios, plantillas = [], version, vige
     cambiarLineas((actuales) => actuales.map((linea) => linea.clave === clave ? { ...linea, ...cambios } : linea));
   }
 
+  const analisis = evaluar(lineas, servicios, totales.total);
   return (
     <form className={paso === "armar" ? "space-y-4 pb-28" : "space-y-4"} onSubmit={(evento) => {
       evento.preventDefault();
@@ -370,6 +372,16 @@ export function FormularioCotizacion({ servicios, plantillas = [], version, vige
             <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-contorno pt-3"><dt className="font-semibold">Total</dt><dd className="precio">{cop(totales.total)}</dd></div>
             <div className="flex justify-between gap-2"><dt>Saldo previsto</dt><dd>{cop(totales.saldo)}</dd></div>
           </dl>
+          <details>
+            <summary className="flex min-h-12 items-center font-semibold text-musgo">
+              {analisis.utilidad <= 0 ? "⚠ Revisar precio" : analisis.faltan ? "⚠ Costos incompletos" : "Ver margen privado"} ‹
+            </summary>
+            <p>Solo para ti · {analisis.jornadas} horas de trabajo en total</p>
+            <p>Costo conocido {cop(analisis.costo)}</p>
+            {analisis.faltan ? <p>Faltan costos de catálogo o líneas libres. No se puede asegurar la ganancia.</p> :
+              <p>Resultado estimado {cop(analisis.utilidad)} {analisis.margen && " · "+analisis.margen+" %"}</p>}
+            <p>Incluye materiales, transporte y gastos proporcionales en el costo unitario. El anticipo no aumenta la ganancia.</p>
+          </details>
           {error && <p role="alert" className="error">{error}</p>}
           <div className="grid gap-2">
             <button className="boton" disabled={pendiente} value="emitir">{pendiente ? "Guardando…" : "Emitir y generar PDF"}</button>

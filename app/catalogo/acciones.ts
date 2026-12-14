@@ -1,5 +1,6 @@
 "use server";
 
+import { conEquipo } from "../../lib/negocio";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { exigirRol } from "../../lib/auth";
@@ -13,11 +14,11 @@ export async function guardarServicio(id: number | null, _anterior: string, form
   try {
     const opcional = (campo: string, etiqueta: string, maximo = MAX_PRECIO) => {
       const valor = form.get(campo);
-      return valor === "" ? null : entero(valor, etiqueta, maximo);
+      return valor === null || valor === "" ? null : entero(valor, etiqueta, maximo);
     };
     const minimo = opcional("minimo", "el mínimo");
     const maximo = opcional("maximo", "el máximo");
-    const responsableId = opcional("responsable", "el responsable", 2_147_483_647);
+    const responsableId = !conEquipo() ? null : opcional("responsable", "el responsable", 2_147_483_647);
     if (minimo !== null && maximo !== null && minimo > maximo) {
       throw new ErrorFormulario("El precio mínimo debe ser menor o igual al máximo.");
     }
@@ -32,6 +33,11 @@ export async function guardarServicio(id: number | null, _anterior: string, form
       incluye: texto(form.get("incluye"), "qué incluye", 800),
       precioBase: opcional("precioBase", "el precio base"),
       minimo, maximo, responsableId,
+      costoUnidad: opcional("costoUnidad","el costo unitario"),
+      personas: opcional("personas","el personal",100),
+      horas: opcional("horas","las horas",720),
+      tarifa: opcional("tarifa","la tarifa"),
+      equipo: conEquipo() ? texto(form.get("equipo") ?? "", "equipo",60,true).toLowerCase().replace(/\s+/g," ") || null : null,
       activo: form.get("activo") === "on",
       ejemplo: form.get("ejemplo") === "on",
     };
