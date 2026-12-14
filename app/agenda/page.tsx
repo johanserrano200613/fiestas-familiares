@@ -1,3 +1,4 @@
+import { Actualizar } from "./actualizar";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { exigirRol } from "../../lib/auth";
@@ -11,7 +12,7 @@ export default async function Agenda() {
   const eventos = await db.reserva.findMany({orderBy:{dia:"asc"},include:{
     version:{select:{cotizacionId:true,fechaEvento:true}},equipos:true,tareas:{include:{usuario:{select:{nombre:true}}}}
   }});
-  return <section className="space-y-4"><h1 className="titulo">Agenda del equipo</h1>
+  return <section className="space-y-4"><Actualizar/><h1 className="titulo">Agenda del equipo</h1>
     {!eventos.length && <p>Sin solicitudes todavía.</p>}
     {eventos.map(e=><Link className="panel block space-y-2" key={e.versionId} href={"/cotizaciones/"+e.versionId}>
       <h2 className="subtitulo">{fechaColombia(e.version.fechaEvento ?? e.dia)} · #{e.version.cotizacionId}</h2>

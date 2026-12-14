@@ -9,7 +9,7 @@ export async function gestionar(id:number, anterior:string, datos:FormData) {
   const persona = await exigirRol("TIA","ADMIN");
   if (!conEquipo()) return "Coordinación desactivada.";
   const mensaje = await db.$transaction(tx=>coordinar(tx,id,persona,datos));
-  revalidatePath("/", "layout");
+  if (!mensaje) revalidatePath("/", "layout");
   return mensaje;
 }
 

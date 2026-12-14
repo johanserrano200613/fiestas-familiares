@@ -1,3 +1,4 @@
+import { evaluar } from "./costos";
 import { parsePhoneNumberFromString } from "libphonenumber-js/max";
 import type { Prisma } from "../generated/prisma/client";
 import { db } from "./db";
@@ -45,8 +46,6 @@ function validarFecha(valor: string, conHora: boolean) {
   if (!formato.test(valor) || Number.isNaN(fecha.getTime())) return false;
   return fecha.toISOString().startsWith(valor);
 }
-
-import { evaluar } from "./costos";
 
 export async function leerCotizacion(form: FormData, anterior: VersionCompleta | null) {
   const cliente = texto(form.get("cliente"), "cliente", 100);

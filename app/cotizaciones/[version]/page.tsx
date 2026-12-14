@@ -1,4 +1,4 @@
-import { conEquipo } from "../../../lib/negocio";
+import { conEquipo, margenObjetivo } from "../../../lib/negocio";
 import { Coordinacion } from "../../agenda/coordinacion";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -50,7 +50,7 @@ export default async function DetalleCotizacion({ params }: { params: Promise<{ 
         {version.emitida && <><p className="break-words">{version.cliente}</p>
           <p className="text-xl font-semibold">Total {cop(totales.total)}</p></>}
       </div>
-      {!version.emitida ? <FormularioCotizacion key={`${id}-${version.revision}`} usuarioId={usuario.id} version={version} servicios={servicios} /> : <>
+      {!version.emitida ? <FormularioCotizacion margen={margenObjetivo()} key={`${id}-${version.revision}`} usuarioId={usuario.id} version={version} servicios={servicios} /> : <>
         {aceptada && conEquipo() && <Coordinacion id={id} admin={usuario.rol==="ADMIN"}/>}
         {version.revocado && <p className="aviso">Enlace retirado. Emite otra versión para compartir.</p>}
         {publica && <EnviarWhatsApp key={id} id={id} href={whatsapp} enviada={Boolean(version.enviada)} />}

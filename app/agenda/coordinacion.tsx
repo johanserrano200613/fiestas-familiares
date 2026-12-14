@@ -1,3 +1,4 @@
+import { Actualizar } from "./actualizar";
 import { db } from "../../lib/db";
 import { cop, fechaColombia } from "../../lib/formato";
 import { Control } from "./control";
@@ -11,6 +12,7 @@ export async function Coordinacion({id,admin}:{id:number;admin:boolean}) {
   if (r?.confirmada) return <p className="panel">Fecha confirmada · {fechaColombia(v.fechaEvento)} · {r.excepcion ? "Autorizó "+r.excepcion : "Recibido "+cop(r.recibido)}</p>;
   const gente = await db.usuario.findMany({where:{activo:true,rol:"RESPONSABLE"},select:{id:true,nombre:true}});
   return <Control id={id} key={r ? "solicitada":"nueva"}>
+    {r && r.tareas.some(t=>t.respuesta==="Pendiente") && <Actualizar/>}
     <h2 className="subtitulo">{fechaColombia(v.fechaEvento)}</h2>
     {!r ? <>
       <details open={v.lineas.some(l=>!l.servicio?.responsableId || (l.servicio.personas ?? 1)>1)}>

@@ -4,7 +4,7 @@ import { startTransition, useActionState, useEffect, useRef, useState } from "re
 import type { Linea, Servicio, Version } from "../../generated/prisma/client";
 import { calcularTotales, cop, fechaColombia, MAX_PRECIO } from "../../lib/formato";
 import { guardarCotizacion } from "./acciones";
-import { evaluar } from "../../lib/costos";
+import { evaluar, ventaObjetivo } from "../../lib/costos";
 import { CampoDinero } from "./campo-dinero";
 import { guardadoPendiente, prefijoBorrador } from "./borrador-local";
 import { EditorLinea } from "./linea-editor";
@@ -43,7 +43,8 @@ function prepararBusqueda(texto: string) {
   return texto.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-CO");
 }
 
-export function FormularioCotizacion({ servicios, plantillas = [], version, vigenciaInicial, usuarioId }: {
+export function FormularioCotizacion({ margen, servicios, plantillas = [], version, vigenciaInicial, usuarioId }: {
+  margen:number | null;
   servicios: ServicioCotizable[];
   plantillas?: Plantilla[];
   usuarioId: number;
@@ -208,6 +209,7 @@ export function FormularioCotizacion({ servicios, plantillas = [], version, vige
   }
 
   const analisis = evaluar(lineas, servicios, totales.total);
+  const objetivo = margen && !analisis.faltan ? ventaObjetivo(analisis.costo,margen) : null;
   return (
     <form className={paso === "armar" ? "space-y-4 pb-28" : "space-y-4"} onSubmit={(evento) => {
       evento.preventDefault();
@@ -274,7 +276,7 @@ export function FormularioCotizacion({ servicios, plantillas = [], version, vige
               ))}
             </div>
             <div className="flex flex-wrap gap-2">
-              <button type="button" className="enlace min-h-12 text-sm" disabled={lineas.length >= 50} onClick={() => agregar()}><span aria-hidden="true">+</span> Agregar línea libre</button>
+              <button type="button" className="enlace min-h-12 text-base" disabled={lineas.length >= 50} onClick={() => agregar()}><span aria-hidden="true">+</span> Agregar línea libre</button>
 
             </div>
             {plantillas.length > 0 && <details className="rounded-2xl border border-contorno px-3">
@@ -374,12 +376,14 @@ export function FormularioCotizacion({ servicios, plantillas = [], version, vige
           </dl>
           <details>
             <summary className="flex min-h-12 items-center font-semibold text-musgo">
-              {analisis.utilidad <= 0 ? "⚠ Revisar precio" : analisis.faltan ? "⚠ Costos incompletos" : "Ver margen privado"} ‹
+              {analisis.utilidad <= 0 ? "⚠ Revisar precio" : analisis.faltan ? "⚠ Costos incompletos" : objetivo && objetivo>totales.total ? "⚠ Revisar margen" : "Ver margen privado"} ▾
             </summary>
             <p>Solo para ti · {analisis.jornadas} horas de trabajo en total</p>
             <p>Costo conocido {cop(analisis.costo)}</p>
             {analisis.faltan ? <p>Faltan costos de catálogo o líneas libres. No se puede asegurar la ganancia.</p> :
               <p>Resultado estimado {cop(analisis.utilidad)} {analisis.margen && " · "+analisis.margen+" %"}</p>}
+            {objetivo !== null && <p>Venta para un margen del {margen} % · {cop(objetivo)}</p>}
+            {objetivo !== null && objetivo>totales.total && <p>Faltan {cop(objetivo-totales.total)} para tu meta.</p>}
             <p>Incluye materiales, transporte y gastos proporcionales en el costo unitario. El anticipo no aumenta la ganancia.</p>
           </details>
           {error && <p role="alert" className="error">{error}</p>}

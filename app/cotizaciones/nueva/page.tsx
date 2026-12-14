@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { conEquipo } from "../../../lib/negocio";
+import { conEquipo, margenObjetivo } from "../../../lib/negocio";
 import { exigirRol } from "../../../lib/auth";
 import { db } from "../../../lib/db";
 import { FormularioCotizacion } from "../formulario";
@@ -31,7 +31,7 @@ export default async function NuevaCotizacion() {
     <section className="space-y-5">
       <h1 className="titulo">Nueva cotización</h1>
       {avisos > 0 && <Link className="aviso block" href="/agenda">Revisar agenda · {avisos} por atender →</Link>}
-      <FormularioCotizacion usuarioId={usuario.id} servicios={servicios} plantillas={plantillas} vigenciaInicial={vigenciaEnSieteDias()} />
+      <FormularioCotizacion margen={margenObjetivo()} usuarioId={usuario.id} servicios={servicios} plantillas={plantillas} vigenciaInicial={vigenciaEnSieteDias()} />
     </section>
   );
 }

@@ -25,3 +25,7 @@ export function evaluar(filas: Fila[], servicios: Servicio[], venta: number) {
   const utilidad = venta - costo;
   return { costo, jornadas, faltan, utilidad, margen: venta > 0 ? (100 * utilidad / venta).toFixed(1) : null };
 }
+
+export function ventaObjetivo(costo:number, porcentaje:number) {
+  return Math.ceil(costo * 100 / (100 - porcentaje));
+}
