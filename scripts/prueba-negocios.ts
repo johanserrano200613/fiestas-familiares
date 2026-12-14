@@ -52,6 +52,23 @@ async function prueba() {
     form.set("monto","10000"); form.set("metodo","Efectivo");
     assert.equal(await enviar(v.id,"cerrar"),"");
     assert.match(await enviar(otro.id,"solicitar"),/reservado/);
+    await db.version.update({where:{id:otro.id},data:{fechaEvento:"2099-01-02T11:00"}});
+    assert.equal(await enviar(otro.id,"solicitar"),"");
+    const pendiente = await db.tarea.findFirstOrThrow({where:{versionId:otro.id}});
+    await db.$transaction(tx=>responderTarea(tx,pendiente.id,operario.id,"Rechazada"));
+    await db.$transaction(tx=>responderTarea(tx,pendiente.id,operario.id,"Aceptada"));
+    assert.match(await enviar(otro.id,"cerrar"),/aceptaciones/);
+    assert.equal(await enviar(otro.id,"cancelar"),"");
+    await db.servicio.update({where:{id:s.id},data:{personas:0}});
+    assert.equal(await enviar(otro.id,"solicitar"),"");
+    assert.equal(await db.tarea.count({where:{versionId:otro.id}}),0);
+    form.set("excepcion","si");form.delete("monto");
+    form.set("accion","cerrar");
+    assert.match(await db.$transaction(tx=>coordinar(tx,otro.id,{...admin,rol:"TIA"},form)),/anticipo/);
+    assert.equal(await enviar(otro.id,"cerrar"),"");
+    assert.equal((await db.reserva.findUniqueOrThrow({where:{versionId:otro.id}})).excepcion,admin.nombre);
+    await db.servicio.update({where:{id:s.id},data:{personas:1}});
+    const conflicto = await emitir();
     const certificado = await certificarPDF(v);
     await db.version.update({where:{id:v.id},data:certificado});
     const token = randomBytes(32).toString("hex");
@@ -89,7 +106,7 @@ async function prueba() {
             await expect(pagina.locator("output")).toContainText("No coincide");
             assert.ok(await pagina.evaluate(()=>document.documentElement.scrollWidth<=390));
             await pagina.context().addCookies([{name:"sesion_fiestas",value:token,url:baseURL}]);
-            await pagina.goto("/cotizaciones/"+otro.id);
+            await pagina.goto("/cotizaciones/"+conflicto.id);
             const boton = pagina.getByRole("button",{name:"Confirmar cotización"});
             if(modo==="equipo"){
               await boton.tap();

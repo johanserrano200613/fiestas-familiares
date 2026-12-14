@@ -27,14 +27,22 @@ export async function coordinar(tx: Tx, id: number, persona: {id:number; nombre:
   const equipos = new Set<string>();
   if (!v.reserva) {
     if (datos.get("accion") !== "solicitar") return "Recarga para revisar las tareas.";
+    const responsablesPorMontaje = new Map<number,string>();
     for (const l of v.lineas) {
       const s = l.servicio;
       if (s?.equipo) equipos.add(s.equipo);
       const ids = datos.getAll("personal-"+l.id).map(Number);
-      if (s?.responsableId && !ids.length) ids.push(s.responsableId);
+      if (s?.responsableId && s.personas !== 0 && !ids.length) ids.push(s.responsableId);
       const necesarios = s?.personas ?? 1;
       if (new Set(ids).size !== necesarios || ids.length !== necesarios)
         return "Revisa el personal de "+l.descripcion+". Se necesitan "+necesarios+".";
+      // El cálculo de costos contempla un solo montaje por servicio.
+      if (s) {
+        const grupo = ids.slice().sort((a,b)=>a-b).join(",");
+        if (responsablesPorMontaje.has(s.id) && responsablesPorMontaje.get(s.id)!==grupo)
+          return "Usa el mismo personal en las líneas repetidas de "+l.descripcion+".";
+        responsablesPorMontaje.set(s.id,grupo);
+      }
       for (const usuario of ids) {
         if (!Number.isSafeInteger(usuario) || usuario <= 0 || usuario > 2147483647) return "Revisa el responsable.";
         const partes = asignaciones.get(usuario) ?? [];
