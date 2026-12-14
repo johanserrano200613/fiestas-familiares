@@ -20,7 +20,8 @@ export function Copia(){
   bloquear(true)
   try{
    informar("Preparando copia…")
-   const e=await api(),salt=crypto.getRandomValues(new Uint8Array(16))
+   const fecha=datos.get("fecha")
+   const e=fecha?await leer("/historial?fecha="+fecha):await api(),salt=crypto.getRandomValues(new Uint8Array(16))
    const k=await llave(datos.get("clave"),salt)
    const partes=["fiestas1 "+base64(salt)+"\n",await sellar(k,0,{sitio,e})+"\n"]
    let n=0
@@ -35,10 +36,10 @@ export function Copia(){
     }
     partes.push(await sellar(k,n,r)+"\n")
    }
-   if((await leer("")).revision!==e.revision)throw Error("Hubo cambios durante la copia. Vuelve a intentarlo.")
+   if(!fecha&&(await leer("")).revision!==e.revision)throw Error("Hubo cambios durante la copia. Vuelve a intentarlo.")
    const a=document.createElement("a")
    a.href=URL.createObjectURL(new Blob(partes,{type:"application/octet-stream"}))
-   a.download=sitio+"-"+hoy()+".fiestas"
+   a.download=sitio+"-"+(fecha||hoy())+".fiestas"
    a.click()
    setTimeout(()=>URL.revokeObjectURL(a.href),60000)
    form.reset()
@@ -48,6 +49,8 @@ export function Copia(){
  return <details className="panel"><summary>Copia de seguridad</summary>
  <form className="pila" onSubmit={descargar}>
  <p>Incluye los datos guardados del negocio y los PDF. Usa una contraseña exclusiva. Sin ella no podrás restaurar la copia.</p>
+ <p>Se conserva el último cambio de cada día durante 30 días en este servidor. Descarga una copia externa para protegerte si falla el alojamiento.</p>
+ <label>Fecha anterior (vacía para la versión actual)<input name="fecha" type="date" max={hoy()}/></label>
  <label>Contraseña de la copia (12 caracteres o más)<input name="clave" type="password" autoComplete="new-password" required minLength={12}/></label>
  <label>Repetir contraseña<input name="repetida" type="password" autoComplete="new-password" required minLength={12}/></label>
  <button disabled={ocupado} className="boton">Descargar copia cifrada</button><p role="status">{estado}</p>
