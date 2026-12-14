@@ -1,0 +1,108 @@
+import { lstat, mkdir } from "node:fs/promises";
+import { dirname, isAbsolute } from "node:path";
+
+const telefono = /^\+?([1-9]\d{7,14})$/;
+const privado = (m: number) => (m & 0o077) === 0;
+
+export class EstadoBaileys extends Error {
+  constructor(message:string, readonly incierto=false) { super(message); }
+}
+
+function esperar<T>(operacion: Promise<T>, ms:number):Promise<T> {
+  return new Promise((resolve,reject)=>{
+    const t=setTimeout(()=>reject(new Error("Tiempo agotado")),ms);
+    void operacion.then(resolve,reject).finally(()=>clearTimeout(t));
+  });
+}
+
+export async function enviarTextoPiloto(
+  enviar:(jid:string,texto:string)=>Promise<string|undefined>, destino:string, texto:string
+) {
+  const numero=telefono.exec(destino)?.[1];
+  if (!numero) throw new EstadoBaileys("El piloto solo admite números individuales autorizados.");
+  let referencia:string|undefined;
+  try { referencia=await esperar(enviar(numero+"@s.whatsapp.net",texto),12_000); }
+  catch { throw new EstadoBaileys("Baileys no confirmó el envío. Verifica el chat antes de reenviar.",true); }
+  if (!referencia) throw new EstadoBaileys("Baileys no devolvió una referencia del envío.",true);
+  return referencia;
+}
+
+export async function conectarBaileys(mostrarQR?:(qr:string)=>void) {
+  const ruta=process.env.FIESTAS_BAILEYS_SESION?.trim()??"";
+  const numero=telefono.exec(process.env.FIESTAS_BAILEYS_NUMERO?.trim()??"")?.[1];
+  if (!isAbsolute(ruta) || !numero) throw new EstadoBaileys("Configura el número secundario y la ruta privada de su sesión.");
+  const dir=dirname(ruta);
+  if (mostrarQR) await mkdir(dir,{recursive:true,mode:0o700});
+  const padre=await lstat(dir).catch(()=>null);
+  if (!padre?.isDirectory() || !privado(padre.mode)) throw new EstadoBaileys("La carpeta de sesión debe ser privada (0700).");
+  const archivo=await lstat(ruta).catch(()=>null);
+  if (archivo ? !archivo.isFile() || !privado(archivo.mode) : !mostrarQR)
+    throw new EstadoBaileys("La sesión secundaria no existe o no es privada. Vincúlala antes de enviar.");
+
+  const { makeWASocket, useSqliteAuthState, jidDecode, DisconnectReason }=await import("baileys");
+  const auth=await useSqliteAuthState({dbPath:ruta});
+  let socket: ReturnType<typeof makeWASocket>|undefined;
+  let guardado:Promise<void>=Promise.resolve();
+  let falloGuardado=false;
+  const cerrar=async()=>{
+    try { await socket?.end(undefined); await guardado; }
+    finally { auth.close(); }
+  };
+
+  try {
+    const verificarNumero=()=> {
+      const cuenta=jidDecode(auth.state.creds.me?.id);
+      return cuenta?.server==="s.whatsapp.net" && cuenta.user===numero;
+    };
+    if ((auth.state.creds.me || !mostrarQR) && !verificarNumero())
+      throw new EstadoBaileys("La sesión no corresponde al número secundario configurado.");
+
+    const silencio=()=>{};
+    const logger={level:"silent",trace:silencio,debug:silencio,info:silencio,warn:silencio,error:silencio,fatal:silencio,
+      child:()=>logger};
+    const sock=socket=makeWASocket({
+      auth:auth.state,logger,autoConnect:false,reconnect:false,
+      syncFullHistory:false,shouldSyncHistoryMessage:()=>false,markOnlineOnConnect:false,
+      fireInitQueries:false,generateHighQualityLinkPreview:false,getMessage:async()=>undefined,
+      connectTimeoutMs:10_000,defaultQueryTimeoutMs:10_000,
+    });
+    sock.ev.on("creds.update",()=>{
+      guardado=guardado.then(()=>auth.saveCreds()).catch(()=>{ falloGuardado=true; });
+    });
+    let abierta=false;
+    const abiertaAhora = new Promise<void>((resolve,reject)=>{
+      sock.ev.on("connection.update",({connection,qr,lastDisconnect})=>{
+        if (qr && mostrarQR) mostrarQR(qr);
+        else if (qr && !mostrarQR) reject(new EstadoBaileys("La sesión secundaria necesita vincularse de nuevo."));
+        if (connection==="open") { abierta=true; resolve(); }
+        if (connection==="close") {
+          abierta=false;
+          const error=lastDisconnect?.error as {output?:{statusCode?:number}}|undefined;
+          reject(mostrarQR && error?.output?.statusCode===DisconnectReason.restartRequired
+            ? new EstadoBaileys("Reabrir sesión después de vincular.")
+            : new Error("Sesión desconectada"));
+        }
+      });
+      void sock.connect().catch(reject);
+    });
+    // WhatsApp puede pedir reiniciar la conexión inmediatamente después del QR.
+    await esperar(abiertaAhora,mostrarQR?120_000:15_000);
+    await guardado;
+    if (!verificarNumero()) throw new EstadoBaileys("La sesión no corresponde al número secundario configurado.");
+    if (falloGuardado) throw new EstadoBaileys("No se pudo guardar la sesión secundaria.");
+    return {
+      cerrar,
+      async enviar(destino:string,texto:string) {
+        if (!abierta || falloGuardado) throw new EstadoBaileys("La línea secundaria no está conectada o no puede guardar su sesión.");
+        return enviarTextoPiloto(async (jid,text)=>{
+          const r=await sock.sendMessage(jid,{text,linkPreview:null});
+          return r?.key.id??undefined;
+        },destino,texto);
+      },
+    };
+  } catch(e) {
+    await cerrar().catch(()=>{});
+    if (e instanceof EstadoBaileys) throw e;
+    throw new EstadoBaileys("No se pudo abrir la sesión secundaria de WhatsApp.");
+  }
+}

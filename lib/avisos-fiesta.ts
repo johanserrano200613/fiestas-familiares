@@ -104,7 +104,7 @@ async function ordenes(tx:Tx, cotizacionId:number, versionId:number, revision:nu
     });
     const pudoLlegar = await tx.avisoFiesta.count({
       where:{cotizacionId,tipo:"orden",clave:{endsWith:":"+id},
-        estado:{in:["procesando","incierto","aceptado_por_meta","simulado"]}}
+        estado:{in:["procesando","incierto","aceptado_por_meta","enviado_por_baileys","simulado"]}}
     })>0;
     if (!despues && !pudoLlegar) {
       await tx.avisoFiesta.updateMany({where:{cotizacionId,tipo:"orden",clave:{endsWith:":"+id},

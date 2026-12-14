@@ -8,6 +8,7 @@ import { cancelarEvento, reintentarAviso } from "./avisos-acciones";
 const estados:Record<string,string> = {
   pendiente:"En cola", procesando:"En proceso", simulado:"Simulado (no enviado)",
   aplicado:"Actualizado", aceptado_por_meta:"Aceptado por WhatsApp (entrega no comprobada)",
+  enviado_por_baileys:"Enviado por WhatsApp (entrega no comprobada)",
   incierto:"Resultado incierto; no se reenviará", fallido:"No se pudo enviar", omitido:"Reemplazado"
 };
 
@@ -75,6 +76,8 @@ export async function EstadoAvisos({cotizacionId,versionId}:{cotizacionId:number
         const id=Number(a.clave.split(":").at(-1));
         const destino=a.tipo==="calendario"?"Google Calendar":a.tipo==="privado"?"Resumen privado":equipo.find(u=>u.id===id)?.nombre??"Responsable";
         return <li key={a.clave}>{destino}: {estados[a.estado]??a.estado}{a.detalle ? " · "+a.detalle : ""}
+          {a.tipo==="orden" && a.estado==="incierto" && <p>Revisa el chat de la línea de avisos antes de enviar por tu cuenta.</p>}
+          {a.tipo==="orden" && a.estado==="fallido" && <p>Reintenta desde aquí o avisa por tu WhatsApp, no ambas cosas.</p>}
           {a.estado==="fallido" && (a.clave===`agenda:${cotizacionId}:${evento.revision}` ||
            a.tipo==="orden") &&
            <form action={reintentarAviso.bind(null,cotizacionId,versionId)}>

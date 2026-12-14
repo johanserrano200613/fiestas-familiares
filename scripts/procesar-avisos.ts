@@ -1,6 +1,7 @@
 import { createHash, createSign } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { db } from "../lib/db";
+import { conectarBaileys, EstadoBaileys } from "./baileys-avisos";
 import { flujoEventos } from "../lib/negocio";
 import { prepararRecordatoriosFinancieros } from "../lib/recordatorios-finanzas";
 import { duracionProvisional, intervaloOperativo, type MensajeOrden, type MensajePrivado, type PlanAvisos } from "../lib/avisos-fiesta";
@@ -79,30 +80,43 @@ function validarTelefono(n:unknown) {
   return n.replace(/^\+/,"");
 }
 
+let sesionPiloto: Awaited<ReturnType<typeof conectarBaileys>> | undefined;
+let errorPiloto: unknown;
+
 async function enviarWhatsApp(tipo:"orden"|"privado", p:MensajeOrden|MensajePrivado) {
+  const transporte=process.env.FIESTAS_WHATSAPP_TRANSPORTE?.trim() || "meta";
+  if (transporte!=="meta" && transporte!=="baileys") throw new ConfigError("Transporte de WhatsApp inválido.");
+  let to:string, parametros:string[];
+  if (tipo==="orden" && "usuarioId" in p) {
+    let numeros: Record<string,unknown>;
+    try { numeros=JSON.parse(necesario("FIESTAS_WHATSAPP_RESPONSABLES")); }
+    catch { throw new ConfigError("Configura los números autorizados del equipo."); }
+    to=validarTelefono(numeros?.[String(p.usuarioId)]);
+    parametros=[p.estado,p.fecha,p.lugar,p.servicio,p.horarios];
+  } else if (tipo==="privado" && "detalle" in p) {
+    to=validarTelefono(necesario("FIESTAS_WHATSAPP_COORDINADORA"));
+    const origen=new URL(necesario("FIESTAS_URL_PUBLICA"));
+    const enlace=new URL(p.enlace,origen);
+    if (enlace.origin!==origen.origin || !/^\/(?:cotizaciones|finanzas)\/\d+\/?$/.test(enlace.pathname) || enlace.search || enlace.hash)
+      throw new ConfigError("El enlace al saldo debe apuntar a una ficha interna.");
+    parametros=[p.detalle,enlace.href];
+  } else throw new ConfigError("Aviso con datos inválidos.");
+  if (transporte==="baileys") {
+    if (errorPiloto) throw errorPiloto;
+    try { sesionPiloto??=await conectarBaileys(); }
+    catch (e) { errorPiloto=e; throw e; }
+    // No se ponen montos contables en un mensaje del conector piloto.
+    const texto=tipo==="orden"
+      ? `${parametros[0]} · ${parametros[1]}\nLugar: ${parametros[2]}\nServicio: ${parametros[3]}\n${parametros[4]}`
+      : `Tienes pendientes de eventos. Revísalos en tu ficha privada: ${parametros[1]}`;
+    return { referencia:await sesionPiloto.enviar(to,texto), estado:"enviado_por_baileys" };
+  }
   const api=necesario("FIESTAS_META_VERSION");
   const telefonoId=necesario("FIESTAS_META_PHONE_ID");
   const access=necesario("FIESTAS_META_TOKEN");
   const lengua=process.env.FIESTAS_META_IDIOMA || "es";
   if (!/^v\d+\.\d+$/.test(api) || !/^\d+$/.test(telefonoId)) throw new ConfigError("Revisa la versión API y el ID del número Meta.");
-  let to:string, nombre:string, parametros:string[];
-  if (tipo==="orden" && "usuarioId" in p) {
-    let numeros: Record<string,unknown>;
-    try { numeros=JSON.parse(necesario("FIESTAS_WHATSAPP_RESPONSABLES")); }
-    catch { throw new ConfigError("Configura los números autorizados del equipo."); }
-    to=validarTelefono(numeros[String(p.usuarioId)]);
-    nombre=necesario("FIESTAS_META_PLANTILLA_ORDEN");
-    parametros=[p.estado,p.fecha,p.lugar,p.servicio,p.horarios];
-  } else if (tipo==="privado" && "detalle" in p) {
-    to=validarTelefono(necesario("FIESTAS_WHATSAPP_COORDINADORA"));
-    // No confiar en una URL libre para información contable privada.
-    const origen=new URL(necesario("FIESTAS_URL_PUBLICA"));
-    const enlace=new URL(p.enlace,origen);
-    if (enlace.origin!==origen.origin || !/^\/(?:cotizaciones|finanzas)\/\d+\/?$/.test(enlace.pathname) || enlace.search || enlace.hash)
-      throw new ConfigError("El enlace al saldo debe apuntar a una ficha interna.");
-    nombre=necesario("FIESTAS_META_PLANTILLA_PRIVADA");
-    parametros=[p.detalle,enlace.href];
-  } else throw new ConfigError("Aviso con datos inválidos.");
+  const nombre=necesario(tipo==="orden"?"FIESTAS_META_PLANTILLA_ORDEN":"FIESTAS_META_PLANTILLA_PRIVADA");
   const payload={
     messaging_product:"whatsapp",recipient_type:"individual",to,type:"template",
     template:{name:nombre,language:{code:lengua},components:[{type:"body",parameters:parametros.map(text=>({
@@ -120,14 +134,14 @@ async function enviarWhatsApp(tipo:"orden"|"privado", p:MensajeOrden|MensajePriv
   if (!respuesta.ok) throw new Definitivo("Meta rechazó el aviso (HTTP "+respuesta.status+").");
   const r = await respuesta.json().catch(()=>null) as {messages?:{id:string}[]}|null;
   if (!r?.messages?.[0]?.id) throw new Incierto("Meta respondió sin referencia del mensaje.");
-  return r.messages[0].id;
+  return {referencia:r.messages[0].id,estado:"aceptado_por_meta"};
 }
 
 async function procesar() {
   if (!flujoEventos()) return;
   try { await prepararRecordatoriosFinancieros(); }
   catch { console.error("No se pudieron preparar los recordatorios; se procesará la cola ya guardada."); }
-  // Una salida interrumpida puede haber llegado a Meta. Calendar sí permite repetir
+  // Una salida interrumpida puede haber llegado a WhatsApp. Calendar sí permite repetir
   // la operación con el mismo ID. Los fallos explícitos quedan visibles para revisión.
   const haceCinco = new Date(Date.now()-5*60_000);
   await db.avisoFiesta.updateMany({
@@ -166,16 +180,17 @@ async function procesar() {
       if (modo==="real") {
         const p=JSON.parse(item.contenido);
         if (item.tipo==="calendario") {
-          update.referencia=await enviarCalendario(item.cotizacionId,p as ConfigAgenda);
-          update.estado="aplicado";
+          if (process.env.FIESTAS_CALENDAR_SIMULAR!=="1") {
+            update.referencia=await enviarCalendario(item.cotizacionId,p as ConfigAgenda);
+            update.estado="aplicado";
+          }
         } else if (item.tipo==="orden" || item.tipo==="privado") {
-          update.referencia=await enviarWhatsApp(item.tipo,p as MensajeOrden|MensajePrivado);
-          update.estado="aceptado_por_meta"; // no significa que llegó al dispositivo
+          Object.assign(update,await enviarWhatsApp(item.tipo,p as MensajeOrden|MensajePrivado));
         } else throw new ConfigError("Tipo de aviso no reconocido.");
       } else if (modo!=="simular") throw new ConfigError("FIESTAS_INTEGRACIONES debe ser real o simular.");
     } catch (error) {
-      update.estado=error instanceof Incierto?"incierto":"fallido";
-      update.detalle=(error instanceof ConfigError || error instanceof Definitivo || error instanceof Incierto)
+      update.estado=(error instanceof Incierto || (error instanceof EstadoBaileys && error.incierto))?"incierto":"fallido";
+      update.detalle=(error instanceof ConfigError || error instanceof Definitivo || error instanceof Incierto || error instanceof EstadoBaileys)
         ? error.message : "No fue posible comprobar la operación.";
     }
     await db.avisoFiesta.update({where:{clave:item.clave},data:update});
@@ -183,4 +198,7 @@ async function procesar() {
 }
 
 procesar().catch(() => { console.error("El trabajador de avisos no pudo ejecutar la cola."); process.exitCode=1; })
-  .finally(()=>db.$disconnect());
+  .finally(async()=>{
+    try { await sesionPiloto?.cerrar(); }
+    finally { await db.$disconnect(); }
+  }).catch(()=>{ console.error("No se pudo cerrar limpiamente el trabajador de avisos."); process.exitCode=1; });
