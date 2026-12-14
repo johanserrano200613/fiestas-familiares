@@ -1,3 +1,5 @@
+import { conEquipo } from "../../../lib/negocio";
+import { Coordinacion } from "../../agenda/coordinacion";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { exigirRol } from "../../../lib/auth";
@@ -49,6 +51,7 @@ export default async function DetalleCotizacion({ params }: { params: Promise<{ 
           <p className="text-xl font-semibold">Total {cop(totales.total)}</p></>}
       </div>
       {!version.emitida ? <FormularioCotizacion key={`${id}-${version.revision}`} usuarioId={usuario.id} version={version} servicios={servicios} /> : <>
+        {aceptada && conEquipo() && <Coordinacion id={id} admin={usuario.rol==="ADMIN"}/>}
         {publica && <EnviarWhatsApp key={id} id={id} href={whatsapp} enviada={Boolean(version.enviada)} />}
         {version.enviada && !aceptada && <AceptarVersion key={`${id}-${ultimoEvento ?? "sin-aceptar"}`}
           id={id} numero={version.numero} anterior={anterior} eventoAnteriorId={ultimoEvento} />}

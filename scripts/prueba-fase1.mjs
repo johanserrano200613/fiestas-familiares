@@ -16,6 +16,7 @@ const conjuntoRuta = base + ".respaldo";
 const baseAnterior = base + ".anterior";
 const env = {
   ...process.env,
+  FIESTAS_MODO: "equipo",
   DATABASE_URL: "file:" + base,
   NEXT_TELEMETRY_DISABLED: "1",
   // Simula el encabezado que sobrescribe el proxy de confianza en producción.
@@ -358,7 +359,7 @@ try {
   await expect(admin.getByLabel("Precio base (COP)")).toHaveValue("350000");
   await admin.getByLabel("Precio base (COP)").fill("390000");
   await admin.getByRole("button", { name: "Guardar servicio" }).click();
-  await expect(admin.getByRole("heading", { name: "Catálogo de flores y alquiler" })).toBeVisible();
+  await expect(admin.getByRole("heading", { name: "Catálogo" })).toBeVisible();
   await admin.goto("/cotizaciones/1");
   await expect(admin.getByRole("link", { name: "Enviar por WhatsApp" })).toBeVisible();
   await admin.getByText("Más opciones", { exact: true }).click();

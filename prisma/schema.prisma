@@ -173,6 +173,7 @@ model Reserva {
   limite DateTime
   confirmada DateTime?
   coordinador Int
+  confirmadoPor Int?
   recibido Int @default(0)
   metodo String?
   excepcion String?

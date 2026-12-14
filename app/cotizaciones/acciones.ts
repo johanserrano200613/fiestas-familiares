@@ -115,6 +115,7 @@ export async function marcarAceptada(
   }
 
   const registrada = await db.$transaction(async (tx) => {
+    if (aceptadaAnteriorId && await tx.reserva.findUnique({where:{versionId:aceptadaAnteriorId}})) return false;
     const registradaEn = new Date();
     const resultado = await tx.cotizacion.updateMany({
       where: {
@@ -139,7 +140,7 @@ export async function marcarAceptada(
     return cotizacion.versionAceptadaId === id;
   });
 
-  if (!registrada) return "La versión aceptada cambió. Recarga la página y revisa el historial.";
+  if (!registrada) return "Revisa el historial y la agenda. Una versión con reserva activa no se puede reemplazar.";
   revalidatePath("/cotizaciones");
   revalidatePath("/cotizaciones/[version]", "page");
   return "";

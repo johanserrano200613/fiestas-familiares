@@ -1,3 +1,4 @@
+import { conEquipo } from "../lib/negocio";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
@@ -26,7 +27,7 @@ export default async function Layout({ children }: { children: React.ReactNode }
                 <span className="mt-1 hidden text-base leading-tight text-piedra sm:block">{negocio.actividad}</span>
               </span>
             </Link>
-            {usuario && <Menu rol={usuario.rol} debeCambiarPin={usuario.debeCambiarPin} />}
+            {usuario && <Menu equipo={conEquipo()} rol={usuario.rol} debeCambiarPin={usuario.debeCambiarPin} />}
           </div>
         </header>
         <main className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-8 sm:py-9">{children}</main>
