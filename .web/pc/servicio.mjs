@@ -34,7 +34,7 @@ async function api(path,d,bin=false){
  if(!d)u.searchParams.set("respaldo","1")
  const r=await fetch(u,{method:d?"POST":"GET",headers:{Authorization:"Bearer "+token,Origin:origen,"Content-Type":"application/json"},body:d?JSON.stringify(d):undefined,redirect:"error",signal:AbortSignal.timeout(60000)})
  if(!d&&r.status===429){await pausa(65000);return api(path,d,bin)}
- if(!r.ok)throw Error("Respuesta web "+r.status)
+ if(!r.ok){console.error("Servidor HTTP",r.status);throw Error("Respuesta web "+r.status)}
  return bin?r.arrayBuffer():r.json()
 }
 const puente=d=>api("puente",d)
@@ -57,6 +57,13 @@ if(modo==="vincular"||modo==="codigo"){
 }else if(modo==="copia"){
  await copiar();console.log("Copia diaria verificada en "+copias)
 }else if(modo==="iniciar"){
+ if(!numero)console.log("Solo copias. Falta configurar el número Business.")
+ else{
+  try{
+   const e=await api("tia")
+   console.log(e.duena?"Coordinación vinculada. Prueba HOY.":e.vinculo?.hasta>Date.now()?"Código pendiente. Envía el mensaje completo desde el WhatsApp personal.":"Genera un código nuevo en la web.")
+  }catch{console.error("No se pudo verificar la conexión con la web.")}
+ }
  let conectado,ocupado=false
  async function respaldoDiario(){
   if(ocupado)return
@@ -71,9 +78,15 @@ if(modo==="vincular"||modo==="codigo"){
     await conectado?.cerrar().catch(()=>{})
     const sesion=await conectar()
     conectado=sesion
+    console.log("WhatsApp conectado. Escuchando mensajes privados.")
     sesion.escuchar(async(numero,id,texto)=>{
-     const resultado=await puente({tipo:"mensaje",numero,id,texto})
-     if(resultado.respuesta)await sesion.enviar(numero,resultado.respuesta)
+     const limpio=texto.trim().replace(/[\u200B-\u200F\uFEFF]/g,"")
+     const mensaje=/^[a-f0-9]{16}$/i.test(limpio)?"vincular "+limpio:limpio
+     const resultado=await puente({tipo:"mensaje",numero,id,texto:mensaje})
+     if(!resultado.respuesta){console.log("Sin respuesta de la web. Comprueba si el código venció, el número está autorizado o el mensaje se repitió.");return}
+     console.log("La web respondió. Enviando por WhatsApp…")
+     await sesion.enviar(numero,resultado.respuesta)
+     console.log("Respuesta enviada.")
     })
    }
    if((await puente({tipo:"consultar"})).pendiente){
