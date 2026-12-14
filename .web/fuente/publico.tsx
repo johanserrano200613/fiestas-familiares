@@ -47,6 +47,7 @@ export function Tareas(){
  return <main className="pila"><h1 className="titulo">Mis tareas · {v?.nombre}</h1>
  {error&&<p className="error">{error}</p>}{v&&!v.tareas.length&&"No hay tareas."}
  {v?.tareas.map(t=><article key={t.tarea} className="panel pila"><strong>{fechaColombia(t.fecha)} · {t.lugar}</strong>
+ {t.inicio&&<p>Montaje {fechaColombia(t.inicio)} · Fin {fechaColombia(t.fin)}</p>}
  {t.tareas.map((linea,i)=><p key={i}>{linea}</p>)}
  {t.respuesta==="Pendiente"?<><p>Responde antes de {new Date(t.limite).toLocaleString("es-CO",{timeZone:"America/Bogota"})}</p>
  {["Aceptada","Rechazada"].map((respuesta,i)=><button key={respuesta} className={i?"secundario":"boton"} onClick={()=>actualizar({tarea:t.tarea,respuesta})}>{i?"Rechazar":"Aceptar"}</button>)}</>:<p>{t.respuesta} · {t.confirmada?"Fecha confirmada":"Fecha pendiente"}</p>}</article>)}</main>
