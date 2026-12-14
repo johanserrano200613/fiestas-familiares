@@ -58,12 +58,6 @@ if(modo==="vincular"||modo==="codigo"){
  await copiar();console.log("Copia diaria verificada en "+copias)
 }else if(modo==="iniciar"){
  if(!numero)console.log("Solo copias. Falta configurar el número Business.")
- else{
-  try{
-   const e=await api("tia")
-   console.log(e.duena?"Coordinación vinculada. Prueba HOY.":e.vinculo?.hasta>Date.now()?"Código pendiente. Envía el mensaje completo desde el WhatsApp personal.":"Genera un código nuevo en la web.")
-  }catch{console.error("No se pudo verificar la conexión con la web.")}
- }
  let conectado,ocupado=false
  async function respaldoDiario(){
   if(ocupado)return
@@ -78,16 +72,7 @@ if(modo==="vincular"||modo==="codigo"){
     await conectado?.cerrar().catch(()=>{})
     const sesion=await conectar()
     conectado=sesion
-    console.log("WhatsApp conectado. Escuchando mensajes privados.")
-    sesion.escuchar(async(numero,id,texto)=>{
-     const limpio=texto.trim().replace(/[\u200B-\u200F\uFEFF]/g,"")
-     const mensaje=/^[a-f0-9]{16}$/i.test(limpio)?"vincular "+limpio:limpio
-     const resultado=await puente({tipo:"mensaje",numero,id,texto:mensaje})
-     if(!resultado.respuesta){console.log("Sin respuesta de la web. Comprueba si el código venció, el número está autorizado o el mensaje se repitió.");return}
-     console.log("La web respondió. Enviando por WhatsApp…")
-     await sesion.enviar(numero,resultado.respuesta)
-     console.log("Respuesta enviada.")
-    })
+    console.log("WhatsApp conectado. Solo envío de tareas. Las respuestas se registran en la web.")
    }
    if((await puente({tipo:"consultar"})).pendiente){
     const aviso=await puente({tipo:"tomar"})
