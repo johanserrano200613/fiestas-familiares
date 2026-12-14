@@ -1,3 +1,4 @@
+import {Hoy} from "./hoy"
 import {Copia} from "./copia"
 import {Cobrar,Movimientos} from "./cobros"
 import {comercial,duplicar} from "./comercial.mjs"
@@ -64,6 +65,7 @@ function Detalle({e,m,accion,editar}){
 }
 function Negocio(){
  const [e,actualizar]=useState(null),[error,avisar]=useState(""),[pantalla,ir]=useState("Nueva cotización")
+ const [dia,filtrarDia]=useState("")
  const [version,editar]=useState(null),[codigo,elegir]=useState(""),[busca,buscar]=useState("")
  const menu=useRef(null),ocupado=useRef(false)
  function abrir(nombre,c="",v=null){
@@ -85,7 +87,7 @@ function Negocio(){
   return ()=>window.removeEventListener("resumen",resumen)
  },[])
  useEffect(()=>{
-  if(!["Agenda","Cotización","Guardadas","Cobrar","Seguimiento"].includes(pantalla))return
+  if(!["Hoy","Agenda","Cotización","Guardadas","Cobrar","Seguimiento"].includes(pantalla))return
   api().then(aceptar).catch(err=>avisar(err.message))
   const id=setInterval(()=>{if(!document.hidden)api().then(aceptar).catch(err=>avisar(err.message))},30000)
   return ()=>clearInterval(id)
@@ -98,7 +100,7 @@ function Negocio(){
  const vigencia=new Date(Date.parse(hoy())+7*86400000).toISOString().slice(0,10)
  return <><header><img src={e.marca.logo||(equipo?"/serranos/logo.png":"/happy-day/logo.png")} width="52" height="52" alt=""/><strong>{e.marca.nombre}</strong>
  <details ref={menu} className="menu"><summary className="secundario">☰ Menú</summary><nav className="panel">
- {["Nueva cotización","Guardadas","Cobrar","Seguimiento","Catálogo",...(equipo?["Agenda","Equipo"]:[]),"Mi negocio"].map(x=><button key={x} onClick={()=>abrir(x)}>{x}</button>)}
+ {["Nueva cotización","Guardadas","Cobrar","Seguimiento","Catálogo",...(equipo?["Hoy","Agenda","Equipo"]:[]),"Mi negocio"].map(x=><button key={x} onClick={()=>abrir(x)}>{x}</button>)}
  <button onClick={salir}>Cerrar sesión</button></nav></details></header>
  <main className="pila"><h1 className="titulo">{pantalla}</h1>
  {error&&<p className="error" role="alert">{error}</p>}
@@ -120,9 +122,13 @@ function Negocio(){
  {!e.lista.length&&<p>Sin cotizaciones todavía.</p>}
  {e.lista.filter(x=>!x.archivado&&(x.cliente+" "+x.grupo).toLowerCase().includes(busca.toLowerCase())).map(x=><button className="panel pila" key={x.codigo} onClick={()=>abrir("Cotización",x.codigo)}>
  <strong>#{x.grupo} · v{x.version} · {x.cliente}</strong><span>{estado(x)} · {cop(x.total)}</span><span>{x.fechaEvento?fechaColombia(x.fechaEvento):fecha(x.creado)}</span></button>)}</>}
+ {equipo&&pantalla==="Hoy"&&<Hoy e={e} abrir={abrir}/>}
  {pantalla==="Agenda"&&<>
+ <label>Filtrar por fecha<input type="date" value={dia} onChange={ev=>filtrarDia(ev.target.value)}/></label>
+ {dia&&<button className="secundario" onClick={()=>filtrarDia("")}>Todas las fechas</button>}
+ {dia&&!e.reservas.some(r=>r.fecha.startsWith(dia))&&<p>No hay reservas ese día.</p>}
  {!e.reservas.length&&<p>Aún no hay reservas.</p>}
- {e.reservas.slice().sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(r=><button className="panel pila" key={r.codigo} onClick={()=>abrir("Cotización",r.codigo)}><strong>#{r.grupo} · {fechaColombia(r.fecha)}</strong>
+ {e.reservas.filter(r=>r.fecha.startsWith(dia)).sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(r=><button className="panel pila" key={r.codigo} onClick={()=>abrir("Cotización",r.codigo)}><strong>#{r.grupo} · {fechaColombia(r.fecha)}</strong>
  <span>{r.confirmada?"Fecha confirmada":alerta(r)?"⚠ Revisar":"Pendiente"}</span>
  {r.personas.map(p=><span key={p.id}>{e.personal.find(x=>x.id===p.id)?.nombre} · {p.respuesta==="Pendiente"&&r.limite<Date.now()?"Plazo vencido":p.respuesta}</span>)}<span>{r.equipos.join(", ")}</span></button>)}</>}
  {m&&<Detalle key={m.codigo} e={e} m={m} accion={accion} editar={v=>abrir("Nueva cotización","",v)}/>}
