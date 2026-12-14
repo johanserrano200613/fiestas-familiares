@@ -14,17 +14,16 @@ export function calendario(e){
  return [...lineas,"END:VCALENDAR",""].join("\r\n")
 }
 
-// Avisos de asignación y un recordatorio. Nunca enviar enlaces de administración.
+// Avisos de asignación sin recordatorios. Nunca enviar enlaces de administración.
 export function proximo(e,ahora){
  for(const r of e.reservas){
-  if(r.confirmada||!r.avisar||r.limite<=ahora||r.personas.some(x=>x.respuesta==="Rechazada"))continue
+  if(r.confirmada||!r.avisar||r.limite<=ahora)continue
   for(const p of r.personas){
    const contacto=e.personal.find(x=>x.id===p.id)
    if(!contacto?.permiso||!contacto.celular||p.respuesta!=="Pendiente")continue
-   const aviso=p.avisos?.at(-1)
-   if(aviso&&(aviso.estado!=="enviado"||p.avisos.length>=2||ahora-aviso.fecha<3600000||r.limite-ahora>7200000))continue
+   if(p.avisos?.length)continue
    const fecha=(r.inicio||r.fecha).replace("T"," ")
-   return {p,numero:contacto.celular,texto:"Serrano’s · "+(aviso?"Recordatorio":"Nueva tarea")+" para el "+fecha+" (Colombia).\n"+p.tareas.join("\n").slice(0,1200)+"\nResponde ACEPTO "+p.tarea.slice(0,8)+" o RECHAZO "+p.tarea.slice(0,8)+". Para dejar de recibir avisos escribe BAJA."}
+   return {p,numero:contacto.celular,texto:"Serrano’s · Nueva tarea #"+r.grupo+" para el "+fecha+" (Colombia).\n"+p.tareas.join("\n").slice(0,1200)+"\nAbre tu encargo para aceptar o rechazar. No compartas este enlace:\n"}
   }
  }
 }
