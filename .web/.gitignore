@@ -1,0 +1,11 @@
+worker/llaves.js
+worker/compilado.js
+worker/index.js
+recursos/app.js
+recursos/happy-day/
+recursos/serranos/
+dist/
+.openai/
+*.fiestas
+*.sqlite*
+fuente/lib/finanzas.ts
