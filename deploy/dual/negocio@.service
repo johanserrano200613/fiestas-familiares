@@ -1,0 +1,23 @@
+[Unit]
+Description=Cotizador %i
+After=network-online.target
+RequiresMountsFor=/var/lib/fiestas/%i
+ConditionPathIsMountPoint=/var/lib/fiestas
+
+[Service]
+User=fiestas-%i
+WorkingDirectory=/opt/cotizador/actual
+Environment=NODE_ENV=production
+Environment=FIESTAS_PROXY_CONFIABLE=1
+EnvironmentFile=/etc/cotizador/%i.env
+ExecStart=/usr/bin/env node node_modules/next/dist/bin/next start -H 127.0.0.1 -p ${PORT}
+Restart=on-failure
+UMask=0077
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/fiestas/%i
+
+[Install]
+WantedBy=multi-user.target

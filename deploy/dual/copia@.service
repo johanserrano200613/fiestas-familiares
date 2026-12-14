@@ -1,0 +1,14 @@
+[Unit]
+Description=Copia verificada de %i
+RequiresMountsFor=/var/lib/fiestas/%i
+ConditionPathIsMountPoint=/var/lib/fiestas
+
+[Service]
+Type=oneshot
+User=fiestas-%i
+WorkingDirectory=/opt/cotizador/actual
+EnvironmentFile=/etc/cotizador/%i.env
+ExecStart=/bin/bash deploy/dual/copiar.sh
+UMask=0077
+PrivateTmp=true
+NoNewPrivileges=true

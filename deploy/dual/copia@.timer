@@ -1,0 +1,9 @@
+[Unit]
+Description=Respaldo diario de Fiestas familiares
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 America/Bogota
+Persistent=true
+
+[Install]
+WantedBy=timers.target

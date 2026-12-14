@@ -1,4 +1,21 @@
-# Serrano’s · Fase 1
+# Happy Day y Serrano’s
+
+**[Publicación de los dos negocios en una VM](deploy/dual/README.md)**. Mismo código y dos bases, dominios, marcas y carpetas independientes. El resto de instrucciones de Google Cloud de esta guía conserva la alternativa para una sola instalación.
+
+- **Individual** es el modo predeterminado. La propietaria entra como ADMIN y cotiza, guarda plantillas y comparte. Configura su marca en Menú → Configuración del PDF.
+- **Equipo** se activa con FIESTAS_MODO=equipo. Crea cuentas de responsables y configura cada servicio. La versión aceptada con fecha permite enviar las tareas a Mis tareas con un toque. El buzón abierto se actualiza cada 30 segundos. No envía WhatsApp automático ni avisos con la web cerrada. La agenda indica rechazos y plazos vencidos al cumplirse 24 horas o al iniciar el evento, lo primero que ocurra.
+- **Reserva** exige aceptación de todos y registro del anticipo o excepción del ADMIN. El anticipo indicado en el PDF es una solicitud. El registro al confirmar guarda quién, monto, método y fecha. No hay todavía contabilidad completa ni anulación de reservas confirmadas. Mientras una reserva esté activa no se puede sustituir la versión aceptada. Se bloquea el día colombiano completo para cada trabajador y cada identificador de equipo exclusivo. Usa identificadores consistentes. No hay control por cantidad de inventario.
+- **Costos** en Catálogo → Editar → Costos internos y montaje. El costo unitario se multiplica por la cantidad. Suma personas × horas enteras × tarifa una vez por servicio distinto. Incluye el trabajo propio y prorratea transporte y otros gastos. Pon cero personas para un producto sin montaje. Un valor vacío indica incertidumbre. Con personal sin definir la coordinación solicita una persona por línea. Revisa personal y equipo antes de enviar, porque se toman del catálogo vigente. El precio del cliente queda congelado al emitir.
+- **Margen** se calcula sobre la venta después de descuentos. FIESTAS_MARGEN es opcional. Para una meta del 20 % y un costo de 80.000 COP se sugiere vender a 100.000 COP. No cambia precios automáticamente. Una venta igual o inferior al costo conocido solo admite borrador. Si faltan costos o hay líneas libres se permite emitir con aviso, sin prometer rentabilidad. El desglose de costos queda fuera del PDF.
+- **Verificación** mediante QR → Comprobar mi PDF. El navegador compara los bytes con las huellas de las dos copias. Verifica el dominio del negocio. En Más opciones se puede retirar la descarga pública. El QR sigue mostrando el registro. No se pueden retirar archivos ya descargados. Evita incluir información privada en descripciones.
+
+Pruebas con Node 24 después de compilar, desde el directorio del proyecto y sin datos reales. Define CHROMIUM_BIN con la ruta del navegador para incluir las pruebas táctiles en ambos comandos.
+
+```bash
+npm run typecheck
+node --import tsx scripts/prueba-negocios.ts
+npm run test:e2e
+```
 
 Aplicación para cotizar decoración, sonido, luces, flores, fotografía y alquiler. El catálogo, las cotizaciones y sus versiones se guardan en SQLite con Prisma.
 
@@ -7,7 +24,7 @@ Aplicación para cotizar decoración, sonido, luces, flores, fotografía y alqui
 1. **Acceso.** La tía entra a Nueva cotización. El admin también puede editar el catálogo. El responsable entra a Mis tareas. Las cuentas reales cambian su PIN temporal en el primer ingreso. El administrador puede restablecerlo desde Usuarios. El PIN se guarda como un hash con sal.
 2. **Catálogo.** Cada servicio tiene unidad, qué incluye, responsable y precios editables. Activar o desactivar un servicio controla su disponibilidad para cotizar.
 3. **Cotización.** El editor muestra el total mientras cambias cantidades, precios o descuento. Para un servicio del catálogo sin base, pide el precio base para esa cotización y el precio cobrado. En una línea libre solo pide el cobrado. El indicador `fuera_de_rango` queda guardado aunque decidas continuar.
-4. **PDF y versiones.** El servidor genera el PDF de la versión emitida. Las revisiones se hacen en un borrador nuevo. La primera aceptación se registra en un toque. Reemplazarla requiere confirmación explícita. El historial guarda la versión, el usuario y la hora de Colombia. El anticipo del PDF es el solicitado. Los abonos y la confirmación de la fecha corresponden a fases posteriores.
+4. **PDF y versiones.** El servidor genera el PDF de la versión emitida. Las revisiones se hacen en un borrador nuevo. La primera aceptación se registra en un toque. Reemplazarla requiere confirmación explícita. El historial guarda la versión, el usuario y la hora de Colombia. El anticipo del PDF es el solicitado. El registro de abonos adicionales corresponde a una fase posterior.
 
 ## Probar en tu computador
 
@@ -17,7 +34,7 @@ Necesitas Node.js 24, npm y una terminal Bash. Ejecuta esto una vez dentro de la
 mkdir -p data
 touch data/fiestas.sqlite
 chmod 600 data/fiestas.sqlite
-printf 'DATABASE_URL="file:%s/data/fiestas.sqlite"\n' "$PWD" > .env
+printf 'FIESTAS_URL_PUBLICA="http://localhost:3000"\nDATABASE_URL="file:%s/data/fiestas.sqlite"\n' "$PWD" > .env
 npm ci
 npm run db:migrate
 npx prisma generate
