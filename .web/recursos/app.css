@@ -20,3 +20,5 @@ main form label,input[type=datetime-local]{min-width:0;max-width:100%}
 .barra-cotizacion>div>div{min-width:max-content}
 }
 @media(max-width:370px){#agregados{bottom:calc(7.75rem + env(safe-area-inset-bottom))}.barra-cotizacion>div>div{width:100%;display:flex;justify-content:space-between}}
+
+.menu nav{max-height:calc(100dvh - 98px);overflow-y:auto;overscroll-behavior:contain}
