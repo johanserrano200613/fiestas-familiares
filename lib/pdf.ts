@@ -164,6 +164,7 @@ export async function generarPDF(version: DatosPDF, certificacion?: Certificacio
     doc.image(certificacion.qr, margen, y, { fit: [52, 52], link: certificacion.enlace });
     escribir(certificacion.codigoCorto, margen, y + 53, 74, { tamaño: 8 });
     escribir("Escanea para verificar esta cotización", margen + 64, y + 12, 121, { tamaño: 9, tinta: color.gris });
+    escribir("Compara el total y verifica el archivo en la web.", margen + 64, y + 35, 121, { tamaño: 8, tinta: color.verde });
     if (certificacion.sello) doc.image(certificacion.sello, margen + 199, y, { fit: [86, 62] });
     if (certificacion.firma) doc.image(certificacion.firma, margen + 302, y, { fit: [185, 62] });
   } else {

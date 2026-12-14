@@ -41,7 +41,7 @@ export async function certificarPDF(version: Parameters<typeof generarPDF>[0]) {
   };
   const original = await generarPDF(version, certificacion);
   const publico = await generarPDF({
-    ...version, cliente: "", telefono: "", lugar: "",
+    ...version, cliente: "", telefono: "", lugar: "", fechaEvento: null,
   }, certificacion);
   await mkdir(directorio(), { recursive: true, mode: 0o700 });
   // Las dos copias quedan listas antes de publicar el código en SQLite.

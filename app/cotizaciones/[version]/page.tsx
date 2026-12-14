@@ -6,7 +6,7 @@ import { exigirRol } from "../../../lib/auth";
 import { incluirVersion, numeroId } from "../../../lib/cotizacion";
 import { db } from "../../../lib/db";
 import { calcularTotales, cop } from "../../../lib/formato";
-import { crearVersion, marcarEnviada } from "../acciones";
+import { crearVersion, marcarEnviada, retirarEnlace } from "../acciones";
 import { AceptarVersion } from "../aceptar";
 import { enlacePublicoPDF } from "../../../lib/certificacion-pdf";
 import { EnviarWhatsApp } from "../enviar-whatsapp";
@@ -36,7 +36,7 @@ export default async function DetalleCotizacion({ params }: { params: Promise<{ 
     orderBy: [{ categoria: "asc" }, { nombre: "asc" }],
   });
   const estado = aceptada ? "Aceptada por el cliente" : version.enviada ? "Enviada" : version.emitida ? "Emitida" : "Borrador";
-  const publica = version.codigoCliente && version.sha256PDFPublico ? enlacePublicoPDF(version.codigoCliente, "c") : null;
+  const publica = !version.revocado && version.codigoCliente && version.sha256PDFPublico ? enlacePublicoPDF(version.codigoCliente, "c") : null;
   const mensaje = `Hola, ${version.cliente}. Te comparto la cotización N.º ${cotizacion.id}.${publica ? "\n" + publica : ""}`;
   const whatsapp = `https://wa.me/${version.telefono.replace(/^\+/, "")}?text=${encodeURIComponent(mensaje)}`;
 
@@ -52,6 +52,7 @@ export default async function DetalleCotizacion({ params }: { params: Promise<{ 
       </div>
       {!version.emitida ? <FormularioCotizacion key={`${id}-${version.revision}`} usuarioId={usuario.id} version={version} servicios={servicios} /> : <>
         {aceptada && conEquipo() && <Coordinacion id={id} admin={usuario.rol==="ADMIN"}/>}
+        {version.revocado && <p className="aviso">Enlace retirado. Emite otra versión para compartir.</p>}
         {publica && <EnviarWhatsApp key={id} id={id} href={whatsapp} enviada={Boolean(version.enviada)} />}
         {version.enviada && !aceptada && <AceptarVersion key={`${id}-${ultimoEvento ?? "sin-aceptar"}`}
           id={id} numero={version.numero} anterior={anterior} eventoAnteriorId={ultimoEvento} />}
@@ -60,7 +61,12 @@ export default async function DetalleCotizacion({ params }: { params: Promise<{ 
         <summary className="flex min-h-12 cursor-pointer items-center font-semibold">Más opciones</summary>
         <div className="space-y-3 pt-2">
           {version.emitida && <>
-            <CompartirPDF key={id} url={`/cotizaciones/${id}/pdf`} archivo={`cotizacion-${cotizacion.id}-v${version.numero}.pdf`} />
+            {publica && <form action={retirarEnlace.bind(null,id)} className="space-y-2">
+              <p>Al compartir se ocultan el nombre, el teléfono y el lugar. Revisa los detalles escritos a mano.</p>
+              <label><input type="checkbox" name="confirmar" value="si" required/> Retirar el enlace de esta versión definitivamente</label>
+              <button className="secundario">Retirar enlace</button>
+            </form>}
+            <CompartirPDF key={id} compartirUrl={publica ? publica+"?pdf=1" : undefined} url={`/cotizaciones/${id}/pdf`} archivo={`cotizacion-${cotizacion.id}-v${version.numero}.pdf`} />
             {!publica && <>
               <p>Emite una nueva versión para compartir un enlace con PDF público.</p>
               {!version.enviada && <form action={marcarEnviada.bind(null, id)}>

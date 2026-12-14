@@ -145,3 +145,10 @@ export async function marcarAceptada(
   revalidatePath("/cotizaciones/[version]", "page");
   return "";
 }
+
+export async function retirarEnlace(id:number, form:FormData) {
+  await exigirRol("ADMIN","TIA");
+  if (form.get("confirmar") !== "si") return;
+  await db.version.updateMany({where:{id,emitida:{not:null}},data:{revocado:true}});
+  revalidatePath("/cotizaciones/"+id);
+}

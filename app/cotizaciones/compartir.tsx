@@ -2,20 +2,20 @@
 
 import { useEffect, useState } from "react";
 
-export function CompartirPDF({ url, archivo }: {
-  url: string; archivo: string;
+export function CompartirPDF({ url, archivo, compartirUrl }: {
+  url: string; compartirUrl?: string; archivo: string;
 }) {
   const [pdf, cambiarPdf] = useState<File | null>(null);
   const [error, cambiarError] = useState(false);
 
   useEffect(() => {
-    if (!navigator.share || !navigator.canShare) return;
+    if (!compartirUrl || !navigator.share || !navigator.canShare) return;
     const controlador = new AbortController();
 
     // El archivo se prepara antes del toque para conservar el permiso de compartir del navegador.
     async function preparar() {
       try {
-        const respuesta = await fetch(url, { signal: controlador.signal, cache: "no-store" });
+        const respuesta = await fetch(compartirUrl!, { signal: controlador.signal, cache: "no-store" });
         if (!respuesta.ok || !respuesta.headers.get("Content-Type")?.includes("application/pdf")) return;
         const archivoPDF = new File([await respuesta.blob()], archivo, { type: "application/pdf" });
         if (!controlador.signal.aborted && navigator.canShare({ files: [archivoPDF] })) cambiarPdf(archivoPDF);
@@ -25,7 +25,7 @@ export function CompartirPDF({ url, archivo }: {
     }
     void preparar();
     return () => controlador.abort();
-  }, [url, archivo]);
+  }, [compartirUrl, archivo]);
 
   async function compartir() {
     if (!pdf) return;
@@ -41,8 +41,9 @@ export function CompartirPDF({ url, archivo }: {
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
         <a className="secundario" href={url} download>Descargar PDF</a>
-        <button type="button" className="secundario" onClick={pdf ? compartir : () => cambiarError(true)}>Compartir PDF</button>
+        {compartirUrl && <button type="button" className="secundario" onClick={pdf ? compartir : () => cambiarError(true)}>Compartir PDF</button>}
       </div>
+      <p>La descarga interna incluye datos personales. Solo para archivo privado.</p>
       {error && <p className="aviso" role="status">Para compartir el archivo en este navegador, descárgalo y adjúntalo en el chat.</p>}
     </div>
   );
