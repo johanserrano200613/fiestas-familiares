@@ -109,12 +109,31 @@ export async function conectarBaileys(mostrarQR?:(qr:string)=>void, porCodigo=fa
             if(!id||!remoteJid||fromMe||participant||m.message?.protocolMessage)continue
             // Solo chats individuales, sin confiar en números escritos en el mensaje.
             const origen=jidDecode(remoteJid)
-            const usuario=origen?.server==="lid"&&remoteJidAlt?jidDecode(remoteJidAlt):origen
-            if(usuario?.server!=="s.whatsapp.net"||!/^573\d{9}$/.test(usuario.user))continue
-            const texto=m.message?.conversation||m.message?.extendedTextMessage?.text
+            if(!origen||!["lid","s.whatsapp.net"].includes(origen.server))continue
+            const contenido=m.message?.ephemeralMessage?.message??m.message
+            const texto=contenido?.conversation||contenido?.extendedTextMessage?.text
             const ms=Number(m.messageTimestamp)*1000
-            if(!texto?.trim()||texto.length>500||!Number.isFinite(ms)||Math.abs(Date.now()-ms)>300000)continue
-            cola=cola.then(()=>recibir(usuario.user,id,texto)).catch(()=>console.error("No se pudo procesar el mensaje. Revisa el estado antes de repetir."))
+            if(!texto?.trim()||texto.length>500)continue
+            if(!Number.isFinite(ms)||Math.abs(Date.now()-ms)>300000){
+              console.log("Mensaje antiguo. Comprueba la hora del teléfono y envía uno nuevo.")
+              continue
+            }
+            cola=cola.then(async()=>{
+              let usuario=origen
+              if(origen.server==="lid"){
+                const mapa=sock.signalRepository?.lidMapping
+                const alterno=remoteJidAlt||await mapa?.getPNForLID?.(remoteJid).catch(()=>null)
+                const real=alterno?jidDecode(alterno):undefined
+                if(!real){console.log("WhatsApp no identificó el número de este chat. Guarda el contacto y vuelve a escribir.");return}
+                usuario=real
+              }
+              if(usuario.server!=="s.whatsapp.net"||!/^573\d{9}$/.test(usuario.user)){
+                console.log("Se necesita un celular colombiano en un chat individual.")
+                return
+              }
+              console.log("Mensaje privado recibido.")
+              await recibir(usuario.user,id,texto)
+            }).catch(()=>console.error("Error al procesar el mensaje. Revisa el estado antes de repetir."))
           }
         })
       },
