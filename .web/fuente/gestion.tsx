@@ -90,7 +90,7 @@ export function Coordinacion({e,m,d,accion}){
   return <div key={i}><b>{l.descripcion} · {s?.personas??1} personas</b>
   {Array.from({length:s?.personas??1},(_,j)=><select aria-label={l.descripcion+" "+(j+1)} key={j} name={"p"+i} defaultValue={s?.responsables?.[j]||""}><option value="">Seleccionar</option>{e.personal.map(p=><option key={p.id} value={p.id}>{p.nombre}</option>)}</select>)}</div>
  })}</details>
- {e.puente&&<label><input name="avisar" type="checkbox"/> Avisar también por WhatsApp a quienes lo autorizaron y recordar si no responden</label>}
+ {e.puente&&<label><input name="avisar" type="checkbox"/> Avisar también por WhatsApp a quienes lo autorizaron</label>}
  <button className="boton">Confirmar cotización</button><p>Envía las tareas al buzón del equipo. La fecha sigue pendiente.</p></form>
  return <div className="pila"><strong>{fechaColombia(r.fecha)} · {r.confirmada?"Confirmada":"Pendiente"}</strong>
  <Turnos e={e} r={r} enviar={enviar}/>
