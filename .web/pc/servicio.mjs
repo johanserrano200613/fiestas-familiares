@@ -41,13 +41,16 @@ const puente=d=>api("puente",d)
 const copiar=()=>respaldo((ruta,bin)=>api("tia"+ruta,null,bin),copias,clave)
 async function conectar(qr){
  const {conectarBaileys}=await import("../../scripts/baileys-avisos.ts")
- return conectarBaileys(qr)
+ return conectarBaileys(qr,modo==="codigo"&&!!qr)
 }
-if(modo==="vincular"){
+if(modo==="vincular"||modo==="codigo"){
  if(!numero)throw Error("Configura un número secundario primero")
  const QR=(await import("qrcode")).default
  let conexion
- try{conexion=await conectar(q=>QR.toString(q,{type:"terminal",small:true}).then(console.log))}
+ try{conexion=await conectar(modo==="codigo"?codigo=>{
+  if(!process.stdout.isTTY)throw Error("El código solo se muestra en la terminal.")
+  console.log("Código privado para WhatsApp Business (no compartir):",codigo)
+ }:q=>QR.toString(q,{type:"terminal",small:true}).then(console.log))}
  catch(e){if(!e.message.includes("Reabrir sesión"))throw e;conexion=await conectar()}
  await conexion.cerrar()
  console.log("Número verificado. No se enviaron mensajes.")
@@ -86,4 +89,4 @@ if(modo==="vincular"){
   }
   await pausa(30000)
  }
-}else throw Error("Usa configurar, vincular, copia o iniciar")
+}else throw Error("Usa configurar, codigo, vincular, copia o iniciar")
