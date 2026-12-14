@@ -134,3 +134,24 @@ try{
  vuelta.close()
  console.log("OK copia cifrada, contraseña errónea, restauración y SHA-256 de ambos PDF")
 }finally{rmSync(tmp,{recursive:true,force:true})}
+import {colision,pagado} from "../fuente/operacion.mjs"
+const tramo={...final.reservas[0],inicio:"2099-01-02T09:00",fin:"2099-01-02T12:00"}
+const tarde={...tramo,inicio:"2099-01-02T12:30",fin:"2099-01-02T16:00"}
+assert(!colision(tramo,tarde))
+assert(colision({...tramo,traslado:31},tarde))
+assert(colision(tramo,final.reservas[0]))
+assert(colision({...tramo,equipos:["luz"]},{...tramo,personas:[],equipos:["luz"]}))
+const pago={personaId:persona.id,registra:"Prueba",metodo:"Efectivo",monto:900,acordado:1200}
+const parcial=await operar("pagoEquipo",7,pago)
+assert.equal(pagado(parcial.reservas[0].personas[0]),900)
+assert.equal((await pedir("tia",b,{...pago,revision:8,tipo:"pagoEquipo",codigo:ct})).status,400)
+const corregido=await operar("pagoEquipo",8,{...pago,monto:100,reversa:true})
+assert.equal(pagado(corregido.reservas[0].personas[0]),800)
+const tareaPrivada=await estado("tareas",persona.clave)
+assert(!JSON.stringify(tareaPrivada).includes("acordado"))
+assert(!JSON.stringify(tareaPrivada).includes("pagos"))
+const dia=new Date(Date.now()-5*3600000).toISOString().slice(0,10)
+const copia=await estado("tia/historial?fecha="+dia,b)
+assert.equal(copia.revision,9)
+assert.equal((await pedir("tia/historial?fecha="+dia,nuevo)).status,403)
+console.log("OK franjas, traslados, pago parcial, reversión, privacidad e historial")
