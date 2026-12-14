@@ -1,4 +1,4 @@
-import {resumirFiesta} from "./lib/finanzas"
+import {resumirFiesta} from "./lib/finanzas.ts"
 
 // El anticipo previsto solo cuenta cuando quedó registrado al confirmar.
 export function saldo(e,m){
