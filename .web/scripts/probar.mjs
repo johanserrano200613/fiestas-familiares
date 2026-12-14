@@ -199,48 +199,38 @@ try{
  assert(readFileSync(carpeta+"/serranos-"+diaLocal()+".fiestas","utf8").startsWith("fiestas1 "))
 }finally{rmSync(carpeta,{recursive:true,force:true})}
 console.log("OK agenda revocable, equipo autorizado, no duplicación, respaldo diario y restauración")
-import {diario} from "../worker/asistente.mjs"
+
 const reloj=Date.now; Date.now=()=>reloj()+120000 // Simula otra ventana de solicitudes.
 const admin="573009999999",empleado="573001234567"
 const hablar=async(texto,numero=admin,id=crypto.randomUUID())=>(await estado("puente",llavePC,{tipo:"mensaje",numero,id,texto})).respuesta
 const guardarTia=async d=>estado("tia",b,{...d,revision:(await estado("tia",b)).revision})
-const aceptarChat=async texto=>{
- const pregunta=await hablar(texto)
- assert.match(pregunta,/SÍ \d{4}/)
- const clave=pregunta.match(/SÍ \d{4}/)[0],id=crypto.randomUUID()
- const r=await hablar(clave,admin,id)
- assert.equal(await hablar(clave,admin,id),"")
- return r
-}
-await guardarTia({tipo:"asistente",huella:firma("vincular prueba")})
-assert.equal(await hablar("HOY",empleado),"")
-assert.match(await hablar("Vincular prueba"),/vinculado/)
-assert.equal(await hablar("Vincular prueba",empleado),"")
-assert.match(await hablar("cliente confirmó"),/Indica el número/)
-assert.match(await aceptarChat("me pagaron 1.000 #1 efectivo"),/Registrado/)
-assert.match(await aceptarChat("le pagué a Luces 100 #1 transferencia"),/Registrado/)
-assert.match(await hablar("me pagaron 200 mil #1 efectivo"),/saldo/)
-assert.equal(await hablar("cobrar",empleado),"")
-assert.match(await hablar("acepto "+creada.reservas.at(-1).personas[0].tarea.slice(0,8),empleado),/Aceptada/)
+await guardarTia({tipo:"reparto",activo:true})
+for(const texto of ["HOY","cliente confirmó #1","me pagaron 100 #1 efectivo","vincular prueba","agenda"])assert.equal(await hablar(texto),"")
+const llaveTarea=orden.texto.split("/tareas#")[1]
+const una=await estado("tareas",llaveTarea)
+assert.equal(una.tareas.length,1)
+assert.equal((await pedir("tareas",llaveTarea,{tarea:buzon.tareas[0].tarea,respuesta:"Aceptada"})).status,400)
+await estado("tareas",llaveTarea,{tarea:una.tareas[0].tarea,respuesta:"Aceptada"})
 const item={...tia.catalogo[0],ejemplo:false,personas:1,responsables:[persona.id]}
 await guardarTia({tipo:"servicio",servicio:item})
 const nueva=async mes=>(await guardarTia({...emitir,fechaEvento:"2099-"+mes+"-05T12:00",lineas:[{...emitir.lineas[0],precioBase:item.precioBase,servicioId:item.id}]})).lista[0]
 const presencial=await nueva("04")
-assert.match(await aceptarChat("Cliente confirmó #"+presencial.grupo),/Tareas asignadas/)
+await guardarTia({tipo:"enviada",codigo:presencial.codigo})
+await guardarTia({tipo:"aceptar",codigo:presencial.codigo})
 const enlace=await nueva("06")
 assert.deepEqual(await estado("c/"+enlace.codigo,"",aceptar(enlace)),{ok:true})
 const revisada=await estado("tia",b)
 assert(revisada.reservas.some(x=>x.codigo===enlace.codigo&&x.avisar))
-const ocho=Date.parse("2099-04-05T13:00:00Z")
-assert.equal(diario(revisada,ocho-1),undefined)
-assert.equal(diario(revisada,ocho).numero,admin)
-assert(!diario({...revisada,ultimoResumen:"2099-04-05"},ocho))
-console.log("OK asistente, permisos, pagos sin duplicados, aceptación presencial y web, resumen diario")
-const avisoEquipo=await reservar()
-assert.match(avisoEquipo.texto,/equipo aceptó/)
-assert.equal(avisoEquipo.numero,admin)
-const avisoCliente=await reservar()
-assert.equal(avisoCliente.numero,admin)
-assert.match(avisoCliente.texto,/cliente aceptó/)
-await estado("puente",llavePC,{tipo:"resultado",lote:avisoCliente.lote,estado:"enviado"})
-console.log("OK alerta privada a coordinación")
+assert(revisada.reservas.some(x=>x.codigo===presencial.codigo&&x.avisar))
+for(const m of [presencial,enlace]){
+ const aviso=await reservar()
+ assert.equal(aviso.numero,empleado)
+ const clave=aviso.texto.split("/tareas#")[1]
+ const vista=await estado("tareas",clave)
+ assert.equal(vista.tareas.length,1)
+ const cambio={tarea:vista.tareas[0].tarea,respuesta:"Rechazada"}
+ assert.equal((await estado("tareas",clave,cambio)).tareas[0].respuesta,"Rechazada")
+ assert.equal((await pedir("tareas",clave,cambio)).status,400)
+}
+assert.equal((await reservar()).pendiente,false)
+console.log("OK reparto presencial y público, privacidad, rechazo y silencio")
