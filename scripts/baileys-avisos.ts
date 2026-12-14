@@ -101,6 +101,10 @@ export async function conectarBaileys(mostrarQR?:(qr:string)=>void, porCodigo=fa
       cerrar,
       activa:()=>abierta&&!falloGuardado,
       escuchar(recibir:(numero:string,id:string,texto:string)=>Promise<void>){
+        // El teléfono local es solo una pista. WhatsApp debe confirmar el LID.
+        const pista=(process.env.FIESTAS_COORDINACION??"").replace(/[ +()-]/g,"").replace(/^3(\d{9})$/,"573$1")
+        const candidato=/^573\d{9}$/.test(pista)&&pista!==numero?pista+"@s.whatsapp.net":undefined
+        if(pista&&!candidato)console.log("Revisa el celular personal. Debe ser distinto del Business.")
         let cola=Promise.resolve()
         sock.ev.on("messages.upsert",({type,messages})=>{
           if(type!=="notify"||!abierta)return
@@ -122,8 +126,19 @@ export async function conectarBaileys(mostrarQR?:(qr:string)=>void, porCodigo=fa
               let usuario=origen
               if(origen.server==="lid"){
                 const mapa=sock.signalRepository?.lidMapping
-                const alterno=remoteJidAlt||await mapa?.getPNForLID?.(remoteJid).catch(()=>null)
-                const real=alterno?jidDecode(alterno):undefined
+                let real=remoteJidAlt?jidDecode(remoteJidAlt):undefined
+                if(real?.server!=="s.whatsapp.net"){
+                  const pn=await mapa?.getPNForLID?.(remoteJid).catch(()=>null)
+                  real=pn?jidDecode(pn):undefined
+                }
+                if(!real&&candidato){
+                  const lid=await mapa?.getLIDForPN?.(candidato).catch(()=>null)
+                  const verificado=lid?jidDecode(lid):undefined
+                  if(verificado?.server==="lid"&&verificado.user===origen.user){
+                    real=jidDecode(candidato)
+                    console.log("WhatsApp confirmó el número personal.")
+                  }else{console.log(lid?"El chat no coincide con el celular personal.":"WhatsApp no devolvió el identificador del celular personal.");return}
+                }
                 if(!real){console.log("WhatsApp no identificó el número de este chat. Guarda el contacto y vuelve a escribir.");return}
                 usuario=real
               }
