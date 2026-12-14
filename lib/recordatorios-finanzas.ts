@@ -2,7 +2,7 @@ import { db } from "./db";
 import { hoyColombia, resumirFiesta } from "./finanzas";
 import { calcularTotales, cop, fechaColombia } from "./formato";
 import { flujoEventos } from "./negocio";
-import { leerPresupuesto } from "./presupuesto";
+import { personalPendiente } from "./estado-fiesta";
 import { programarResumenPrivado } from "./avisos-fiesta";
 
 export async function prepararRecordatoriosFinancieros(ahora = new Date()) {
@@ -24,9 +24,15 @@ export async function prepararRecordatoriosFinancieros(ahora = new Date()) {
     where:{cancelado:null,OR:hoyYManana.map(d=>({plan:{contains:'"fechaEvento":"'+d+'T'}}))},
     select:{cotizacionId:true},
   })).map(x=>x.cotizacionId));
+  const cruces=new Set((await db.eventoOperativo.findMany({
+    where:{cancelado:null,requiereRevision:true},select:{cotizacionId:true},
+  })).map(e=>e.cotizacionId));
+  const canceladas=new Set((await db.eventoOperativo.findMany({
+    where:{cancelado:{not:null}},select:{cotizacionId:true},
+  })).map(e=>e.cotizacionId));
   const cotizaciones=await db.cotizacion.findMany({where:{
     versionAceptadaId:{not:null}, cierreFinanciero:null,
-    OR:[{id:{in:[...proximas]}}, {venceCobro:{lte:manana}}, {cargos:{some:{pagadero:true, anulado:null, vence:{lte:manana}}}}],
+    OR:[{id:{in:[...new Set([...proximas,...cruces,...canceladas])]}}, {venceCobro:{lte:manana}}, {cargos:{some:{pagadero:true, anulado:null, vence:{lte:manana}}}}],
   },include:{ cargos:true,movimientos:true,turnos:{where:{activo:true}},versionAceptada:{include:{lineas:true,reserva:true}} }});
   let intentos=0;
   for (const c of cotizaciones) {
@@ -35,7 +41,11 @@ export async function prepararRecordatoriosFinancieros(ahora = new Date()) {
     const venta=calcularTotales(v.lineas,v.descuento,v.anticipo).total;
     const f=resumirFiesta(venta,v.costoEstimado,c.cargos,c.movimientos,v.reserva?.recibido??0);
     const partes:string[]=[];
-    if(c.venceCobro && c.venceCobro<=manana && f.porCobrar>0) {
+    if(cruces.has(c.id)) partes.push("Cruce por resolver: revisa personal o equipo antes de enviar el encargo");
+    if(canceladas.has(c.id) && f.cobrado>0 && !await db.decisionFiesta.findUnique({
+      where:{clave:`devolucion:${c.id}:${v.id}`},select:{id:true},
+    })) partes.push(`Devolución por decidir: ${cop(f.cobrado)} recibidos`);
+    if(!canceladas.has(c.id) && c.venceCobro && c.venceCobro<=manana && f.porCobrar>0) {
       partes.push(`Cobrar a ${v.cliente}: ${cop(f.porCobrar)} (${fechaColombia(c.venceCobro)})`);
     }
     const pagos=new Map<string,number>();
@@ -48,11 +58,11 @@ export async function prepararRecordatoriosFinancieros(ahora = new Date()) {
     for(const [nombre,monto] of porPersona.slice(0,4)) partes.push(`Pagar a ${nombre}: ${cop(monto)}`);
     if(porPersona.length>4) partes.push(`+${porPersona.length-4} pagos en la ficha`);
     if(proximas.has(c.id)) {
-      const plan=leerPresupuesto(v.presupuestoInterno);
-      for(const grupo of plan?.grupos??[]) {
-        if(grupo.personas===null || grupo.personas===0) continue;
-        const asignados=new Set(c.turnos.filter(t=>t.servicioClave===grupo.clave && hoyYManana.includes(t.inicio.slice(0,10))).map(t=>t.personaClave)).size;
-        if(asignados<grupo.personas) partes.push(`${grupo.nombre}: ${grupo.personas-asignados} sin asignar`);
+      const respuestas=await db.decisionFiesta.findMany({
+        where:{cotizacionId:c.id,versionId:v.id,tipo:"respuesta"},orderBy:{id:"desc"},
+      });
+      for(const grupo of personalPendiente(v.presupuestoInterno,c.turnos,v.lineas,respuestas)) {
+        partes.push(`${grupo.servicio}: ${grupo.faltan} por resolver`);
       }
     }
     if(!partes.length) continue;

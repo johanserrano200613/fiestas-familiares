@@ -11,7 +11,11 @@ import { EditorLinea } from "./linea-editor";
 import { costoDesdeCatalogo, estimarPresupuesto, extrasVacios, leerPresupuesto, type EdicionCosto } from "../../lib/presupuesto";
 import { PresupuestoEditor } from "./presupuesto-editor";
 
-type ServicioCotizable = Pick<Servicio, "costoUnidad" | "horas" | "personas" | "tarifa" | "id" | "nombre" | "categoria" | "unidad" | "incluye" | "precioBase" | "responsableId" | "minimo" | "maximo" | "ejemplo">;
+type ServicioCotizable = Pick<Servicio, "id" | "nombre" | "categoria" | "unidad" | "incluye" | "precioBase" | "minimo" | "maximo" | "ejemplo">
+  & Partial<Pick<Servicio, "costoUnidad" | "horas" | "personas" | "tarifa" | "responsableId">>;
+type VersionFormulario = Pick<Version, "id" | "revision" | "cliente" | "telefono" | "fechaEvento" | "montajeEvento" | "desmontajeEvento" | "lugar" | "vigencia" | "descuento" | "anticipo">
+  & Partial<Pick<Version, "presupuestoInterno">>
+  & { trasladoAntesMin?: number; trasladoDespuesMin?: number; lineas: Pick<Linea, "id" | "servicioId" | "descripcion" | "unidad" | "incluye" | "cantidad" | "precioBase" | "precioCobrado" | "minimo" | "maximo">[] };
 export type LineaFormulario = {
   clave: number;
   id?: number;
@@ -45,14 +49,15 @@ function prepararBusqueda(texto: string) {
   return texto.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-CO");
 }
 
-export function FormularioCotizacion({ margen, servicios, plantillas = [], version, vigenciaInicial, usuarioId, equipo = false, responsables = [] }: {
+export function FormularioCotizacion({ margen, servicios, plantillas = [], version, vigenciaInicial, usuarioId, equipo = false, admin, responsables = [] }: {
+  admin: boolean;
   equipo?: boolean;
   responsables?: {id:number;nombre:string}[];
   margen:number | null;
   servicios: ServicioCotizable[];
   plantillas?: Plantilla[];
   usuarioId: number;
-  version?: Version & { lineas: Linea[] };
+  version?: VersionFormulario;
   vigenciaInicial?: string;
 }) {
   const [lineas, cambiarLineas] = useState<LineaFormulario[]>(() =>
@@ -73,9 +78,11 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
   const [fechaEvento, cambiarFechaEvento] = useState(version?.fechaEvento ?? "");
   const [montajeEvento, cambiarMontaje] = useState(version?.montajeEvento ?? "");
   const [desmontajeEvento, cambiarDesmontaje] = useState(version?.desmontajeEvento ?? "");
-  const [extrasCosto, cambiarExtrasCosto] = useState(() => leerPresupuesto(version?.presupuestoInterno)?.extras ?? extrasVacios);
+  const [trasladoAntesMin, cambiarTrasladoAntes] = useState(String(version?.trasladoAntesMin ?? 0));
+  const [trasladoDespuesMin, cambiarTrasladoDespues] = useState(String(version?.trasladoDespuesMin ?? 0));
+  const [extrasCosto, cambiarExtrasCosto] = useState(() => leerPresupuesto(admin ? version?.presupuestoInterno : null)?.extras ?? extrasVacios);
   const [costosEditados, cambiarCostos] = useState<Record<number,EdicionCosto>>(() => Object.fromEntries(
-    (leerPresupuesto(version?.presupuestoInterno)?.ediciones ?? []).map((e,i)=>[i,e]),
+    (leerPresupuesto(admin ? version?.presupuestoInterno : null)?.ediciones ?? []).map((e,i)=>[i,e]),
   ));
   const [lugar, cambiarLugar] = useState(version?.lugar ?? "");
   const [vigencia, cambiarVigencia] = useState(version?.vigencia ?? vigenciaInicial ?? "");
@@ -97,7 +104,10 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
   const [abiertas, cambiarAbiertas] = useState<number[]>([]);
   const [listo, activarGuardado] = useState(false);
   const claveBorrador = prefijoBorrador + usuarioId + ":" + (version?.id ?? "nueva") + ":" + (version?.revision ?? 0);
-  const datosLocales = { lineas, paso, cliente, telefono, fechaEvento, lugar, vigencia, descuento, anticipo, montajeEvento, desmontajeEvento, extrasCosto, costosEditados };
+  const datosLocales = { lineas, paso, cliente, telefono, fechaEvento, lugar, vigencia, descuento, anticipo, montajeEvento, desmontajeEvento,
+    ...(equipo ? {trasladoAntesMin,trasladoDespuesMin} : {}),
+    ...(admin && equipo ? {extrasCosto,costosEditados} : {}),
+  };
   const contenido = JSON.stringify(datosLocales);
   const inicial = useRef(contenido);
   const [oferta, ofrecer] = useState<{ fecha: string; datos: typeof datosLocales } | null>(null);
@@ -107,12 +117,18 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
     try {
       const encontrado = JSON.parse(localStorage.getItem(claveBorrador) ?? "null");
       if (Array.isArray(encontrado?.datos?.lineas) && !Number.isNaN(Date.parse(encontrado.fecha))) {
+        if (!admin && encontrado.datos && ("extrasCosto" in encontrado.datos || "costosEditados" in encontrado.datos)) {
+          delete encontrado.datos.extrasCosto;
+          delete encontrado.datos.costosEditados;
+          try { localStorage.setItem(claveBorrador, JSON.stringify(encontrado)); }
+          catch { /* No depende del almacenamiento. */ }
+        }
         ofrecer(encontrado);
         return;
       }
     } catch { /* El navegador puede bloquear el almacenamiento. */ }
     activarGuardado(true);
-  }, [claveBorrador]);
+  }, [admin, claveBorrador]);
 
   useEffect(() => {
     if (!listo || pendiente || contenido === inicial.current) return;
@@ -203,7 +219,12 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
       siguienteClave.current = Math.max(-1, ...datos.lineas.map((linea) => linea.clave)) + 1;
       cambiarCliente(datos.cliente); cambiarTelefono(datos.telefono);
       cambiarFechaEvento(datos.fechaEvento); cambiarMontaje(datos.montajeEvento ?? ""); cambiarDesmontaje(datos.desmontajeEvento ?? "");
-      cambiarExtrasCosto(datos.extrasCosto ?? extrasVacios); cambiarCostos(datos.costosEditados ?? {}); cambiarLugar(datos.lugar); cambiarVigencia(datos.vigencia);
+      if (equipo) {
+        cambiarTrasladoAntes(datos.trasladoAntesMin ?? "0");
+        cambiarTrasladoDespues(datos.trasladoDespuesMin ?? "0");
+      }
+      if (admin && equipo) { cambiarExtrasCosto(datos.extrasCosto ?? extrasVacios); cambiarCostos(datos.costosEditados ?? {}); }
+      cambiarLugar(datos.lugar); cambiarVigencia(datos.vigencia);
       cambiarDescuento(datos.descuento); cambiarAnticipo(datos.anticipo);
       cambiarPaso(datos.paso);
       marcarRetomado(true);
@@ -304,19 +325,21 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
     cambiarLineas((actuales) => actuales.map((linea) => linea.clave === clave ? { ...linea, ...cambios } : linea));
   }
 
-  const costeo = lineas.map(l=>costosEditados[l.clave] ?? costoDesdeCatalogo(servicios.find(s=>s.id===l.servicioId)));
-  const presupuesto = estimarPresupuesto(lineas.map((l,i)=>({
+  const costeo = admin && equipo ? lineas.map(l=>costosEditados[l.clave] ?? costoDesdeCatalogo(servicios.find(s=>s.id===l.servicioId))) : [];
+  const presupuesto = admin && equipo ? estimarPresupuesto(lineas.map((l,i)=>({
     clave:l.servicioId ? "s"+l.servicioId : "l"+i, nombre:l.descripcion, cantidad:Number(l.cantidad),
     precio:Number(l.precioCobrado), costo:costeo[i],
-  })),extrasCosto,Number(descuento),margen??20);
+  })),extrasCosto,Number(descuento),margen??20) : null;
   function editarCosto(clave:number,campo:keyof EdicionCosto,valor:string) {
     const destino = lineas.find(l=>l.clave===clave);
     cambiarCostos(prev=>({...prev,...Object.fromEntries(lineas.flatMap((l,i)=>
       l.clave===clave || (campo!=="unidad" && campo!=="responsable" && destino?.servicioId && l.servicioId===destino.servicioId)
         ? [[l.clave,{...costeo[i],[campo]:valor}]] : []))}));
   }
-  const analisis = evaluar(lineas, servicios, totales.total);
-  const objetivo = margen && !analisis.faltan ? ventaObjetivo(analisis.costo,margen) : null;
+  const analisis = admin && !equipo ? evaluar(lineas, servicios.map(s=>({
+    id:s.id,costoUnidad:s.costoUnidad??null,horas:s.horas??null,personas:s.personas??null,tarifa:s.tarifa??null,
+  })), totales.total) : null;
+  const objetivo = margen && analisis && !analisis.faltan ? ventaObjetivo(analisis.costo,margen) : null;
   return (
     <form className={paso === "armar" ? "space-y-4 pb-28" : "space-y-4"} onSubmit={(evento) => {
       evento.preventDefault();
@@ -326,7 +349,7 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
       }
       const boton = (evento.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
       const datos = new FormData(evento.currentTarget);
-      if (equipo) datos.set("costeo",JSON.stringify({ediciones:costeo,extras:extrasCosto}));
+      if (admin && equipo) datos.set("costeo",JSON.stringify({ediciones:costeo,extras:extrasCosto}));
       datos.set("operacion", boton?.value ?? "guardar");
       datos.set("lineas", JSON.stringify(lineas));
       datos.set("descuento", descuento);
@@ -475,6 +498,11 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
             {equipo ? <>
               <label>Montaje (si se sabe)<input name="montajeEvento" type="datetime-local" value={montajeEvento} onChange={e=>cambiarMontaje(e.target.value)}/></label>
               <label>Desmontaje (si se sabe)<input name="desmontajeEvento" type="datetime-local" value={desmontajeEvento} onChange={e=>cambiarDesmontaje(e.target.value)}/></label>
+              <div className="grid gap-3 lg:grid-cols-2">
+                <label>Traslado antes (min)<input name="trasladoAntesMin" type="number" inputMode="numeric" min={0} max={720} step={1} required value={trasladoAntesMin} onChange={e=>cambiarTrasladoAntes(e.target.value)}/></label>
+                <label>Traslado después (min)<input name="trasladoDespuesMin" type="number" inputMode="numeric" min={0} max={720} step={1} required value={trasladoDespuesMin} onChange={e=>cambiarTrasladoDespues(e.target.value)}/></label>
+              </div>
+              <p className="text-sm text-piedra">Estos minutos se usan para revisar cruces en la agenda. No cambian la hora de la fiesta.</p>
             </> : <label>Lugar del evento (opcional)<input name="lugar" maxLength={200} value={lugar} onChange={(e) => cambiarLugar(e.target.value)} /></label>}
             <label>Válida hasta<input name="vigencia" type="date" value={vigencia} onChange={(e) => cambiarVigencia(e.target.value)} /></label>
           </details>
@@ -498,10 +526,10 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
             <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-contorno pt-3"><dt className="font-semibold">Total</dt><dd className="precio">{cop(totales.total)}</dd></div>
             <div className="flex justify-between gap-2"><dt>Saldo previsto</dt><dd>{cop(totales.saldo)}</dd></div>
           </dl>
-          {equipo ? <PresupuestoEditor filas={lineas.map((l,i)=>({clave:l.clave,nombre:l.descripcion,costo:costeo[i]}))}
-            extras={extrasCosto} responsables={responsables} setExtra={cambiarExtrasCosto} cambiar={editarCosto} estimado={presupuesto}/> : <details>
+          {admin && (presupuesto ? <PresupuestoEditor filas={lineas.map((l,i)=>({clave:l.clave,nombre:l.descripcion,costo:costeo[i]}))}
+            extras={extrasCosto} responsables={responsables} setExtra={cambiarExtrasCosto} cambiar={editarCosto} estimado={presupuesto}/> : analisis && <details>
             <summary className="flex min-h-12 items-center font-semibold text-musgo">
-              {analisis.utilidad <= 0 ? "⚠ Revisar precio" : analisis.faltan ? "⚠ Costos incompletos" : objetivo && objetivo>totales.total ? "⚠ Revisar margen" : "Ver margen privado"} ▾
+              {analisis.faltan ? "Costos incompletos" : analisis.utilidad <= 0 || (objetivo !== null && objetivo>totales.total) ? "Bajo margen" : "Ver margen privado"} ▾
             </summary>
             <p>Solo para ti · {analisis.jornadas} horas de trabajo en total</p>
             <p>Costo conocido {cop(analisis.costo)}</p>
@@ -510,7 +538,7 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
             {objetivo !== null && <p>Venta para un margen del {margen} % · {cop(objetivo)}</p>}
             {objetivo !== null && objetivo>totales.total && <p>Faltan {cop(objetivo-totales.total)} para tu meta.</p>}
             <p>Incluye materiales, transporte y gastos proporcionales en el costo unitario. El anticipo no aumenta la ganancia.</p>
-          </details>}
+          </details>)}
           {error && <p role="alert" className="error">{error}</p>}
           <div className="grid gap-2">
             <button className="boton" disabled={pendiente} value="emitir">{pendiente ? "Guardando…" : "Emitir y generar PDF"}</button>

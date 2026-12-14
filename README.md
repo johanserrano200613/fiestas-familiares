@@ -240,11 +240,15 @@ El procedimiento requiere crear la VM, el bucket y el registro DNS en tu cuenta.
 
 ## Flujo nuevo para Serrano’s (rama de revisión)
 
-En una **copia de prueba**, habilita `FIESTAS_MODO=equipo` y `FIESTAS_FLUJO_EVENTOS=1`.
-Sin ese indicador, se conserva la coordinación anterior; Happy Day sigue en
-modo individual. Respaldar los datos antes de cualquier migración de producción.
+En una **copia de prueba**, usa `FIESTAS_MODO=equipo` para Serrano’s. Tiene
+una sola coordinación; las reservas anteriores se consultan en Agenda, solo
+lectura. Happy Day sigue en modo individual. Para no enviar avisos a terceros
+usa `FIESTAS_INTEGRACIONES=simular` (predeterminado). Respalda antes de migrar
+producción.
 
-En el cierre de una cotización de Serrano’s, abre **Costos privados**. Usa 0
+En el cierre de una cotización, solo ADMIN abre **Costos privados**. Una
+cotización bajo margen o con costos incompletos se puede emitir; el aviso
+es únicamente para ADMIN. Usa 0
 solo si un rubro no aplica. El costo de montaje se cuenta una vez por servicio.
 En servicios repetidos se deben usar los mismos parámetros de montaje.
 Carga costos reales de mano de obra y equipos antes de publicar el catálogo;
@@ -264,3 +268,9 @@ dinero por su cuenta. No se usan correos para los avisos de equipo.
 ```bash
 node --import tsx scripts/prueba-finanzas.ts
 ```
+
+Los avisos y la agenda siguen el plan vigente, sin pedir respuesta al equipo.
+Cruces, respuestas manuales y cancelaciones conservan su historial.
+Los cancelados no se cobran; cualquier devolución se registra después de
+hacerla fuera del cotizador. Consulta [Respaldos privados OCI](deploy/dual/RESPALDOS-OCI.md)
+y [Configuración de avisos](deploy/dual/INTEGRACIONES.md).

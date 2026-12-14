@@ -46,6 +46,12 @@ export function leerPresupuesto(valor:string|null|undefined): Presupuesto|null {
     return Array.isArray(parsed.grupos) && Array.isArray(parsed.ediciones) && parsed.extras ? parsed : null;
   } catch { return null; }
 }
-export function costoDesdeCatalogo(s:{costoUnidad:number|null;personas:number|null;horas:number|null;tarifa:number|null;responsableId?:number|null}|undefined): EdicionCosto {
+export function costoDesdeCatalogo(s:{costoUnidad?:number|null;personas?:number|null;horas?:number|null;tarifa?:number|null;responsableId?:number|null}|undefined): EdicionCosto {
   return s ? {unidad:String(s.costoUnidad??""),personas:String(s.personas??""),bloques:String(s.horas??""),tarifa:String(s.tarifa??""),frecuencia:"hora",responsable:s.responsableId==null?undefined:String(s.responsableId)} : {...edicionVacia};
+}
+
+export function etiquetaPresupuesto(p: ReturnType<typeof estimarPresupuesto>) {
+  if (!p.completo) return "Costos incompletos";
+  if (p.bajoCosto.length || p.total <= p.costo || (p.precioMinimo !== null && p.total < p.precioMinimo)) return "Bajo margen";
+  return null;
 }

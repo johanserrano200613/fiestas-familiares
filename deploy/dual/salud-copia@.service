@@ -1,0 +1,15 @@
+[Unit]
+Description=Supervisar respaldo remoto del negocio %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=fiestas-%i
+EnvironmentFile=/etc/cotizador/%i.env
+WorkingDirectory=/opt/cotizador/actual
+ExecStart=/bin/bash deploy/dual/salud-copia.sh
+UMask=0077
+PrivateTmp=true
+NoNewPrivileges=true
+TimeoutStartSec=2min

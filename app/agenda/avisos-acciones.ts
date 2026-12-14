@@ -6,9 +6,16 @@ import { db } from "../../lib/db";
 import { cancelarEventoOperativo } from "../../lib/avisos-fiesta";
 
 export async function cancelarEvento(cotizacionId:number,versionId:number,datos:FormData) {
-  await exigirRol("TIA","ADMIN");
+  const autor=await exigirRol("TIA","ADMIN");
   if (!flujoEventos() || datos.get("confirmar")!=="si") return;
-  await db.$transaction(tx=>cancelarEventoOperativo(tx,cotizacionId,versionId));
+  const motivo=String(datos.get("motivo")??"").trim().slice(0,240);
+  await db.$transaction(async tx=>{
+    const evento=await tx.eventoOperativo.findUnique({where:{cotizacionId}});
+    if(!evento || evento.versionId!==versionId || evento.cancelado) return;
+    await cancelarEventoOperativo(tx,cotizacionId,versionId);
+    await tx.decisionFiesta.create({data:{clave:`cancelacion:${cotizacionId}:${versionId}`,
+      cotizacionId, versionId, tipo:"cancelacion", motivo:motivo||null, autorId:autor.id, autor:autor.nombre}});
+  });
   revalidatePath("/agenda");
   revalidatePath(`/cotizaciones/${versionId}`);
 }

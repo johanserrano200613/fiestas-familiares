@@ -8,7 +8,8 @@ export async function PersonalFiesta({versionId,cotizacionId,plan,montaje,desmon
   versionId:number;cotizacionId:number;plan:Presupuesto|null;montaje:string|null;desmontaje:string|null;inicio:string|null;cerrada:boolean;
 }) {
   const turnos=await db.turnoFiesta.findMany({where:{cotizacionId,activo:true},orderBy:[{inicio:"asc"},{id:"asc"}]});
-  const cruces = turnos.length ? await db.turnoFiesta.findMany({where:{activo:true,cotizacionId:{not:cotizacionId},OR:turnos.map(t=>({
+  const canceladas = turnos.length ? (await db.eventoOperativo.findMany({where:{cancelado:{not:null}},select:{cotizacionId:true}})).map(x=>x.cotizacionId) : [];
+  const cruces = turnos.length ? await db.turnoFiesta.findMany({where:{activo:true,cotizacionId:{notIn:[cotizacionId,...canceladas]},OR:turnos.map(t=>({
     personaClave:t.personaClave,inicio:{lt:t.fin},fin:{gt:t.inicio},
   }))},include:{cotizacion:{select:{versionAceptadaId:true}}}}) : [];
   const disponibles = plan?.grupos.filter(g=>g.personas!==0)??[];

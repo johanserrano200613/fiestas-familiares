@@ -28,8 +28,14 @@ export async function FichaFinanzas({id, nombre, admin}: {id:number; nombre:stri
   const hoy=hoyColombia();
   const venta=calcularTotales(v.lineas,v.descuento,v.anticipo).total;
   const legado=v.reserva?.recibido ?? 0;
-  const f=resumirFiesta(venta,v.costoEstimado,c.cargos,c.movimientos,legado);
-  const activos=c.cargos.filter(a=>!a.anulado);
+  const [evento,resolucion]=await Promise.all([
+    db.eventoOperativo.findUnique({where:{cotizacionId:c.id},select:{cancelado:true}}),
+    db.decisionFiesta.findUnique({where:{clave:`devolucion:${c.id}:${v.id}`}}),
+  ]);
+  const cancelada=!!evento?.cancelado;
+  const cargosVisibles = admin ? c.cargos : c.cargos.filter(a=>a.pagadero);
+  const f=resumirFiesta(venta,admin ? v.costoEstimado : null,cargosVisibles,c.movimientos,legado,{cancelada,devuelto:resolucion?.monto??0});
+  const activos=cargosVisibles.filter(a=>!a.anulado);
   const pendientes=activos.filter(a=>a.pagadero && a.monto>(f.pagadoPorCargo.get(a.id)??0));
   const cerrada=Boolean(c.cierreFinanciero);
   const presupuesto=leerPresupuesto(v.presupuestoInterno);
@@ -37,25 +43,27 @@ export async function FichaFinanzas({id, nombre, admin}: {id:number; nombre:stri
   return <section className="panel space-y-4" aria-label="Control privado de la fiesta">
     <h2 className="subtitulo">Plata de esta fiesta</h2>
     <p>Solo para tu negocio · {cerrada ? "Cierre registrado" : "En seguimiento"}</p>
+    {cancelada && <p>El saldo de venta no se cobra tras cancelar; los pagos ya acordados se conservan.</p>}
     <dl className="grid grid-cols-2 gap-3">
       <div><dt>Por cobrar</dt><dd className="font-semibold">{cop(f.porCobrar)}</dd></div>
       <div><dt>Por pagar acordado</dt><dd className="font-semibold">{cop(f.porPagar)}</dd></div>
       <div><dt>Entró</dt><dd>{cop(f.cobrado)}</dd></div>
-      <div><dt>Salió</dt><dd>{cop(f.pagado)}</dd></div>
+      <div><dt>Pagos a terceros</dt><dd>{cop(f.pagado)}</dd></div>
+      {f.devuelto>0 && <div><dt>Devuelto al cliente</dt><dd>{cop(f.devuelto)}</dd></div>}
       <div><dt>Flujo de caja</dt><dd>{cop(f.caja)}</dd></div>
-      <div><dt>{cerrada?"Ganancia al cierre":"Ganancia prevista"}</dt><dd>{cerrada?cop(f.utilidadRegistrada):f.utilidadPrevista===null?"Costos por completar":cop(f.utilidadPrevista)}</dd></div>
+      {admin && (!cancelada || cerrada) && <div><dt>{cerrada?"Resultado al cierre":"Ganancia prevista"}</dt><dd>{cerrada?cop(f.utilidadRegistrada):f.utilidadPrevista===null?"Costos incompletos":cop(f.utilidadPrevista)}</dd></div>}
     </dl>
-    {cerrada && venta > 0 && <p>Margen real {(100*f.utilidadRegistrada/venta).toFixed(1)} %.
+    {admin && cerrada && !cancelada && venta > 0 && <p>Margen real {(100*f.utilidadRegistrada/venta).toFixed(1)} %.
       {presupuesto && 100*f.utilidadRegistrada/venta < presupuesto.margen && " Quedó por debajo del objetivo."}</p>}
-    {!cerrada && v.anticipo > f.cobrado && <p className="aviso">Falta registrar {cop(v.anticipo-f.cobrado)} de anticipo.</p>}
-    {!cerrada && Boolean(f.costoSinReconciliar) && <p>Hay {cop(f.costoSinReconciliar!)} del presupuesto sin conciliar con costos reales. Eso no es una deuda confirmada.</p>}
+    {!cerrada && !cancelada && v.anticipo > f.cobrado && <p className="aviso">Falta registrar {cop(v.anticipo-f.cobrado)} de anticipo.</p>}
+    {admin && !cerrada && Boolean(f.costoSinReconciliar) && <p>Hay {cop(f.costoSinReconciliar!)} del presupuesto sin conciliar con costos reales. Eso no es una deuda confirmada.</p>}
     {legado>0 && <p>Incluye {cop(legado)} del anticipo histórico. No lo vuelvas a registrar.</p>}
-    {presupuesto && <details>
+    {admin && presupuesto && <details>
       <summary className="min-h-12 cursor-pointer font-semibold">Costos previstos y personal</summary>
       <p>{presupuesto.personas} puestos de trabajo estimados. Las personas asignadas se registran aparte.</p>
       <ul>{presupuesto.grupos.map(s=><li key={s.clave}>{s.nombre} · {s.personas ?? "Personal por definir"} · {s.costo===null?"Costo por definir":cop(s.costo)}</li>)}</ul>
     </details>}
-    <PersonalFiesta versionId={id} cotizacionId={c.id} plan={presupuesto} inicio={v.fechaEvento} montaje={v.montajeEvento} desmontaje={v.desmontajeEvento} cerrada={cerrada}/>
+    <PersonalFiesta versionId={id} cotizacionId={c.id} plan={presupuesto} inicio={v.fechaEvento} montaje={v.montajeEvento} desmontaje={v.desmontajeEvento} cerrada={cerrada||cancelada}/>
     <div className="grid gap-3 sm:grid-cols-2">
       {!cerrada && f.porCobrar>0 && <details open={false} className="rounded border border-contorno p-3">
         <summary className="min-h-10 cursor-pointer font-semibold">Registrar cobro</summary>
@@ -101,7 +109,7 @@ export async function FichaFinanzas({id, nombre, admin}: {id:number; nombre:stri
         <label>Concepto<input name="concepto" required maxLength={160}/></label>
         <Monto/>
         <label>Fecha de pago prevista<input name="vence" type="date"/></label>
-        <label>Tipo<select name="pagadero"><option value="si">Pago a realizar</option><option value="no">Costo interno sin pago</option></select></label>
+        {admin && <label>Tipo<select name="pagadero"><option value="si">Pago a realizar</option><option value="no">Costo interno sin pago</option></select></label>}
       </FormularioFinanzas>}
     </details>
     <details className="space-y-2">
@@ -110,7 +118,7 @@ export async function FichaFinanzas({id, nombre, admin}: {id:number; nombre:stri
       {c.movimientos.map(m=><div className="border-b border-contorno pb-2" key={m.id}>
         <p>{fechaColombia(m.fecha)} · {m.reversaDeId ? "Reversa de " : ""}{m.tipo} · {cop(m.monto)} · {m.persona} ({m.medio})</p>
         {m.nota && <p>{m.nota}</p>}
-        {!cerrada && !m.reversaDeId && !c.movimientos.some(x=>x.reversaDeId===m.id) && <details>
+        {!cerrada && !(m.tipo==="cobro" && resolucion) && !m.reversaDeId && !c.movimientos.some(x=>x.reversaDeId===m.id) && <details>
           <summary className="cursor-pointer">Corregir o registrar devolución total</summary>
           <FormularioFinanzas id={id} operacion="revertir" boton="Registrar reversa">
             <input type="hidden" name="movimiento" value={m.id}/>
@@ -118,7 +126,7 @@ export async function FichaFinanzas({id, nombre, admin}: {id:number; nombre:stri
           </FormularioFinanzas>
         </details>}
       </div>)}
-      {c.cargos.filter(a=>a.anulado).map(a=><p key={a.id}>Costo anulado · {a.beneficiario} · {cop(a.monto)} · {a.motivoAnulacion}</p>)}
+      {cargosVisibles.filter(a=>a.anulado).map(a=><p key={a.id}>Costo anulado · {a.beneficiario} · {cop(a.monto)} · {a.motivoAnulacion}</p>)}
     </details>
     {!cerrada ? <details>
       <summary className="min-h-12 cursor-pointer font-semibold">Cerrar cuentas</summary>

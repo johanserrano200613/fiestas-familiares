@@ -1,11 +1,12 @@
-import { conEquipo, flujoEventos, margenObjetivo } from "../../../lib/negocio";
-import { Coordinacion } from "../../agenda/coordinacion";
+import { flujoEventos, margenObjetivo } from "../../../lib/negocio";
 import { EstadoAvisos } from "../../agenda/estado-avisos";
 import { FichaFinanzas } from "../../finanzas/ficha";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { exigirRol } from "../../../lib/auth";
-import { incluirVersion, numeroId } from "../../../lib/cotizacion";
+import { incluirVersion, numeroId, serviciosParaCotizar, versionParaCotizar } from "../../../lib/cotizacion";
+import { etiquetaPresupuesto, leerPresupuesto } from "../../../lib/presupuesto";
+import { ventaObjetivo } from "../../../lib/costos";
 import { db } from "../../../lib/db";
 import { calcularTotales, cop } from "../../../lib/formato";
 import { crearVersion, marcarEnviada, retirarEnlace } from "../acciones";
@@ -23,6 +24,7 @@ const fechaAceptacion = new Intl.DateTimeFormat("es-CO", {
 
 export default async function DetalleCotizacion({ params }: { params: Promise<{ version: string }> }) {
   const usuario = await exigirRol("TIA", "ADMIN");
+  const admin = usuario.rol === "ADMIN";
   const id = numeroId((await params).version);
   if (id === null) notFound();
   const version = await db.version.findUnique({ where: { id }, include: incluirVersion });
@@ -33,13 +35,16 @@ export default async function DetalleCotizacion({ params }: { params: Promise<{ 
   const ultimoEvento = cotizacion.historialAceptaciones[0]?.id ?? null;
   const totales = calcularTotales(version.lineas, version.descuento, version.anticipo);
   const ultima = cotizacion.versiones[0].id === id;
-  const servicios = version.emitida ? [] : await db.servicio.findMany({
-    where: { activo: true },
-    orderBy: [{ categoria: "asc" }, { nombre: "asc" }],
-  });
-  const responsables = flujoEventos() ? await db.usuario.findMany({
+  const servicios = version.emitida ? [] : await serviciosParaCotizar(admin);
+  const responsables = admin && flujoEventos() ? await db.usuario.findMany({
     where:{rol:"RESPONSABLE",activo:true},select:{id:true,nombre:true},orderBy:{nombre:"asc"},
   }) : [];
+  const objetivo = admin ? margenObjetivo() : null;
+  const presupuesto = admin && version.emitida ? leerPresupuesto(version.presupuestoInterno) : null;
+  const alertaPrivada = admin && version.emitida ? (presupuesto ? etiquetaPresupuesto(presupuesto)
+    : version.costoEstimado === null ? "Costos incompletos"
+      : totales.total <= version.costoEstimado || (objetivo !== null && totales.total < ventaObjetivo(version.costoEstimado, objetivo)) ? "Bajo margen" : null)
+    : null;
   const estado = aceptada ? "Aceptada por el cliente" : version.enviada ? "Enviada" : version.emitida ? "Emitida" : "Borrador";
   const publica = !version.revocado && version.codigoCliente && version.sha256PDFPublico ? enlacePublicoPDF(version.codigoCliente, "c") : null;
   const mensaje = `Hola, ${version.cliente}. Te comparto la cotización N.º ${cotizacion.id}.${publica ? "\n" + publica : ""}`;
@@ -54,13 +59,13 @@ export default async function DetalleCotizacion({ params }: { params: Promise<{ 
         <p className="text-piedra">Versión {version.numero} · {estado}</p>
         {version.emitida && <><p className="break-words">{version.cliente}</p>
           <p className="text-xl font-semibold">Total {cop(totales.total)}</p></>}
+        {alertaPrivada && <p className="etiqueta bg-rubor text-terracota">{alertaPrivada} · Solo administración</p>}
       </div>
-      {!version.emitida ? <FormularioCotizacion equipo={flujoEventos()} responsables={responsables} margen={margenObjetivo()} key={`${id}-${version.revision}`} usuarioId={usuario.id} version={version} servicios={servicios} /> : <>
+      {!version.emitida ? <FormularioCotizacion admin={admin} equipo={flujoEventos()} responsables={responsables} margen={objetivo} key={`${id}-${version.revision}`} usuarioId={usuario.id} version={versionParaCotizar(version, admin)} servicios={servicios} /> : <>
         {aceptada && flujoEventos() && <>
           <EstadoAvisos cotizacionId={cotizacion.id} versionId={id}/>
           <FichaFinanzas id={id} nombre={usuario.nombre} admin={usuario.rol==="ADMIN"}/>
         </>}
-        {aceptada && conEquipo() && !flujoEventos() && <Coordinacion id={id} admin={usuario.rol==="ADMIN"}/>}
         {version.revocado && <p className="aviso">Enlace retirado. Emite otra versión para compartir.</p>}
         {publica && <EnviarWhatsApp key={id} id={id} href={whatsapp} enviada={Boolean(version.enviada)} />}
         {(version.enviada || (flujoEventos() && version.emitida)) && !version.revocado && !aceptada && <AceptarVersion key={`${id}-${ultimoEvento ?? "sin-aceptar"}`}

@@ -1,6 +1,6 @@
 "use client";
 import {cop, MAX_PRECIO} from "../../lib/formato";
-import type {EdicionCosto, ExtrasCosto, estimarPresupuesto} from "../../lib/presupuesto";
+import {etiquetaPresupuesto, type EdicionCosto, type ExtrasCosto, type estimarPresupuesto} from "../../lib/presupuesto";
 
 export function PresupuestoEditor({filas, extras, responsables, setExtra, cambiar, estimado}:{
   filas:{clave:number; nombre:string; costo:EdicionCosto}[];
@@ -12,9 +12,9 @@ export function PresupuestoEditor({filas, extras, responsables, setExtra, cambia
 }) {
   return <details className="space-y-2 border-t border-contorno">
     <summary className="flex min-h-12 cursor-pointer items-center font-semibold">
-      {!estimado.completo ? "Completar costos privados" : estimado.precioMinimo! > estimado.total || estimado.bajoCosto.length ? "Revisar margen privado" : "Ver costos y margen privados"}
+      {etiquetaPresupuesto(estimado) ?? "Ver costos y margen privados"}
     </summary>
-    <p>Usa 0 si el costo no aplica. Si la tarifa ya incluye mano de obra, no la sumes de nuevo.</p>
+    <p>Solo administración. Esto no bloquea la emisión ni aparece en el PDF del cliente. Usa 0 si el costo no aplica. Si la tarifa ya incluye mano de obra, no la sumes de nuevo.</p>
     <p>Costo {estimado.completo ? cop(estimado.costo) : "por completar"} · {estimado.personas} puestos estimados</p>
     {estimado.utilidad!==null && <p>Ganancia prevista {cop(estimado.utilidad)} · Venta mínima al {estimado.margen}%: {cop(estimado.precioMinimo!)}</p>}
     {estimado.bajoCosto.length>0 && <p className="aviso">Bajo costo después del descuento: {estimado.bajoCosto.join(", ")}.</p>}

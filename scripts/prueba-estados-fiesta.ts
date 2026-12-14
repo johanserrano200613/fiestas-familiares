@@ -1,0 +1,21 @@
+import assert from "node:assert/strict";
+import { estadoFiesta, personalPendiente } from "../lib/estado-fiesta";
+import { resumirFiesta } from "../lib/finanzas";
+
+const base={cancelada:false,debeDevolucion:false,cruce:false,anticipo:false,faltantes:0};
+assert.equal(estadoFiesta(base),"Lista");
+assert.equal(estadoFiesta({...base,faltantes:1}),"Falta personal");
+assert.equal(estadoFiesta({...base,faltantes:1,anticipo:true}),"Falta anticipo");
+assert.equal(estadoFiesta({...base,faltantes:1,anticipo:true,cruce:true}),"Cruce por resolver");
+assert.equal(estadoFiesta({...base,cancelada:true,cruce:true,debeDevolucion:true}),"Devolución por decidir");
+assert.equal(estadoFiesta({...base,cancelada:true}),"Cancelada");
+const p=JSON.stringify({ediciones:[],extras:{},grupos:[{clave:"s1",nombre:"Sonido",personas:2}]});
+const t=[{servicioClave:"s1",personaClave:"a"},{servicioClave:"s1",personaClave:"b"},{servicioClave:"s1",personaClave:"a"}];
+const l=[{orden:0,servicioId:1,responsableId:10}];
+assert.deepEqual(personalPendiente(p,t,l,[]),[]);
+assert.equal(personalPendiente(p,t,l,[{responsableId:10,respuesta:"Rechazada"}])[0].faltan,1);
+assert.deepEqual(personalPendiente(p,t,l,[{responsableId:10,respuesta:"Aceptada"},{responsableId:10,respuesta:"Rechazada"}]),[]);
+const mov=[{monto:800000,tipo:"cobro",cargoId:null,reversaDeId:null}];
+const c=resumirFiesta(2000000,1000000,[],mov,0,{cancelada:true,devuelto:500000});
+assert.deepEqual([c.cobrado,c.devuelto,c.porCobrar,c.caja,c.utilidadRegistrada],[800000,500000,0,300000,300000]);
+console.log("Estados únicos, cobertura sin duplicados, respuestas y caja tras cancelar: OK.");

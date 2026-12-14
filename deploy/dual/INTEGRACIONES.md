@@ -4,7 +4,7 @@ Aceptar o registrar de manera presencial **no registra un pago**. La última ver
 
 ## Simular primero
 
-En el servidor del negocio, usa su archivo de entorno con base SQLite de prueba, `FIESTAS_MODO=equipo`, `FIESTAS_FLUJO_EVENTOS=1` y `FIESTAS_INTEGRACIONES=simular` (predeterminado). Después de compilar y aplicar migraciones, ejecuta:
+En el servidor del negocio, usa su archivo de entorno con base SQLite de prueba, `FIESTAS_MODO=equipo` y `FIESTAS_INTEGRACIONES=simular` (predeterminado). Después de compilar y aplicar migraciones, ejecuta:
 
 ```sh
 node --env-file=.env --import tsx scripts/procesar-avisos.ts
@@ -14,7 +14,7 @@ La simulación no abre conexiones externas y marca tareas como simuladas. No cam
 
 El resumen privado se prepara a las 8 a. m. hora de Colombia y solo cuando
 hay pendientes: saldos o pagos con vencimiento hoy, mañana o vencidos,
-o personal faltante en eventos de hoy o mañana. Para instalar el temporizador
+personal faltante en eventos de hoy o mañana, cruces sin resolver o devoluciones pendientes. Para instalar el temporizador
 sin habilitarlo todavía:
 
 ```sh

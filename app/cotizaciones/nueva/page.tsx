@@ -2,6 +2,7 @@ import Link from "next/link";
 import { conEquipo, flujoEventos, margenObjetivo } from "../../../lib/negocio";
 import { exigirRol } from "../../../lib/auth";
 import { db } from "../../../lib/db";
+import { serviciosParaCotizar } from "../../../lib/cotizacion";
 import { FormularioCotizacion } from "../formulario";
 
 function vigenciaEnSieteDias() {
@@ -15,14 +16,15 @@ function vigenciaEnSieteDias() {
 
 export default async function NuevaCotizacion() {
   const usuario = await exigirRol("TIA", "ADMIN");
+  const admin = usuario.rol === "ADMIN";
   const [servicios, plantillas] = await Promise.all([
-    db.servicio.findMany({ where: { activo: true }, orderBy: [{ categoria: "asc" }, { nombre: "asc" }] }),
+    serviciosParaCotizar(admin),
     db.plantillaCotizacion.findMany({
       orderBy: { nombre: "asc" },
       select: { id: true, nombre: true, lineas: { orderBy: { id: "asc" }, select: { servicioId: true, cantidad: true } } },
     }),
   ]);
-  const responsables = flujoEventos() ? await db.usuario.findMany({
+  const responsables = admin && flujoEventos() ? await db.usuario.findMany({
     where:{rol:"RESPONSABLE",activo:true},select:{id:true,nombre:true},orderBy:{nombre:"asc"},
   }) : [];
   const avisos = conEquipo() && !flujoEventos() ? await db.reserva.count({where:{confirmada:null,OR:[
@@ -34,7 +36,7 @@ export default async function NuevaCotizacion() {
     <section className="space-y-5">
       <h1 className="titulo">Nueva cotización</h1>
       {avisos > 0 && <Link className="aviso block" href="/agenda">Revisar agenda · {avisos} por atender →</Link>}
-      <FormularioCotizacion equipo={flujoEventos()} responsables={responsables} margen={margenObjetivo()} usuarioId={usuario.id} servicios={servicios} plantillas={plantillas} vigenciaInicial={vigenciaEnSieteDias()} />
+      <FormularioCotizacion admin={admin} equipo={flujoEventos()} responsables={responsables} margen={admin ? margenObjetivo() : null} usuarioId={usuario.id} servicios={servicios} plantillas={plantillas} vigenciaInicial={vigenciaEnSieteDias()} />
     </section>
   );
 }

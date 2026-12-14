@@ -3,9 +3,9 @@ export function conEquipo() {
   return process.env.FIESTAS_MODO === "equipo";
 }
 
-// La etapa nueva se habilita por instalación después de probar con datos de ejemplo.
+// Serrano’s tiene un único flujo; solo el transporte de avisos se habilita aparte.
 export function flujoEventos() {
-  return conEquipo() && process.env.FIESTAS_FLUJO_EVENTOS === "1";
+  return conEquipo();
 }
 
 // El margen deseado lo define cada negocio, nunca lo inferimos del precio base.

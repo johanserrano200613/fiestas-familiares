@@ -1,6 +1,8 @@
 [Unit]
 Description=Copia verificada de %i
 RequiresMountsFor=/var/lib/fiestas/%i
+After=network-online.target
+Wants=network-online.target
 ConditionPathIsMountPoint=/var/lib/fiestas
 
 [Service]

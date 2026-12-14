@@ -105,6 +105,8 @@ model Version {
   fechaEvento           String?
   montajeEvento         String?
   desmontajeEvento      String?
+  trasladoAntesMin      Int                    @default(0)
+  trasladoDespuesMin    Int                    @default(0)
   lugar                 String
   vigencia              String
   descuento             Int
@@ -287,9 +289,49 @@ model AvisoFiesta {
 
 model EventoOperativo {
   cotizacionId Int @id
+  requiereRevision Boolean @default(false)
+  crucesJson String @default("[]")
+  inicioOperativo DateTime?
+  finOperativo DateTime?
+  motivoResolucion String?
+  resueltoEn DateTime?
+  resueltoPorId Int?
+  huellaResolucion String?
+  planOrdenado String?
   versionId Int
   cancelado DateTime?
   actualizado DateTime @default(now())
   revision Int @default(0)
   plan String
+  @@index([cancelado, inicioOperativo, finOperativo])
+}
+
+model ResolucionCruce {
+  id Int @id @default(autoincrement())
+  cotizacionId Int
+  versionId Int
+  usuarioId Int?
+  motivo String
+  crucesJson String
+  creada DateTime @default(now())
+  @@index([cotizacionId, creada])
+}
+
+model DecisionFiesta {
+  id             Int @id @default(autoincrement())
+  clave          String? @unique
+  cotizacionId   Int
+  versionId      Int
+  tipo           String
+  responsableId  Int?
+  responsable    String?
+  respuesta      String?
+  canal          String?
+  motivo         String?
+  monto          Int?
+  autorId        Int
+  autor          String
+  registradaEn   DateTime @default(now())
+
+  @@index([cotizacionId, versionId, id])
 }

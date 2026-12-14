@@ -81,10 +81,10 @@ export async function responderCotizacionPublica(request: Request, codigo: strin
   const hoy = hoyColombia();
   const vigente = version.cotizacion.versiones[0]?.id === version.id;
   const aceptada = version.cotizacion.versionAceptadaId === version.id;
-  const cancelada = cliente && aceptada && flujoEventos() && Boolean(
-    (await db.eventoOperativo.findUnique({where:{cotizacionId:version.cotizacionId},select:{cancelado:true}}))?.cancelado
-  );
-  const estado = cancelada ? "Cancelada" : aceptada ? "Aceptada"
+  const operativo = cliente && aceptada && flujoEventos()
+    ? await db.eventoOperativo.findUnique({where:{cotizacionId:version.cotizacionId},select:{cancelado:true,requiereRevision:true}}) : null;
+  const estado = operativo?.cancelado ? "Cancelada"
+    : aceptada ? operativo?.requiereRevision ? "Aceptada · fecha por confirmar" : "Aceptada"
     : !vigente ? "Reemplazada" : version.vigencia < hoy ? "Vencida" : version.enviada ? "Enviada" : "Emitida";
   const formulario = cliente && flujoEventos() && vigente && !aceptada && version.vigencia >= hoy
     ? '<form method="post"><button name="decision" value="aceptar">Aceptar cotización</button></form><p>Aceptar no registra ningún pago.</p>' : "";
@@ -100,6 +100,7 @@ export async function responderCotizacionPublica(request: Request, codigo: strin
     ${version.revocado ? "<p>El negocio retiró el enlace de descarga.</p>" : ""}
     <p>Compara el número, la versión y el total antes de pagar. Una captura o un QR por sí solos no prueban que el PDF sea original.</p>
     ${formulario}
+    ${operativo?.requiereRevision && !operativo?.cancelado ? "<p>Recibimos tu aceptación. El negocio está revisando la disponibilidad de la fecha.</p>" : ""}
     <details><summary>Comprobar mi PDF</summary>
     <p>El archivo se revisa en tu dispositivo, sin subirlo.</p>
     <input type="file" accept="application/pdf" aria-label="Seleccionar PDF"><output aria-live="polite"></output></details>

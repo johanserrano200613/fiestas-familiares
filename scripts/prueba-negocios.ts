@@ -108,10 +108,11 @@ async function prueba() {
             await pagina.context().addCookies([{name:"sesion_fiestas",value:token,url:baseURL}]);
             await pagina.goto("/cotizaciones/"+conflicto.id);
             const boton = pagina.getByRole("button",{name:"Confirmar cotización"});
+            await expect(boton).toHaveCount(0);
             if(modo==="equipo"){
-              await boton.tap();
-              await expect(pagina.locator("form p.error")).toContainText("reservado");
-            } else await expect(boton).toHaveCount(0);
+              await pagina.goto("/agenda");
+              await expect(pagina.getByText(/Historial de reservas anteriores/)).toBeVisible();
+            }
             assert.ok(await pagina.evaluate(()=>document.documentElement.scrollWidth<=390));
           } finally {await navegador.close();}
         }

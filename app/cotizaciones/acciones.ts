@@ -21,7 +21,7 @@ export async function guardarCotizacion(id: number | null, revision: number, _er
 
   let versionId: number;
   try {
-    const { cabecera, lineas } = await leerCotizacion(form, anterior);
+    const { cabecera, lineas } = await leerCotizacion(form, anterior, usuario.rol === "ADMIN");
     const emitida = form.get("operacion") === "emitir" ? new Date() : null;
 
     versionId = await db.$transaction(async (tx) => {
@@ -67,13 +67,13 @@ export async function crearVersion(id: number) {
   const ultima = origen.cotizacion.versiones[0];
   if (!ultima.emitida || ultima.id !== id) redirect(`/cotizaciones/${ultima.id}`);
 
-  const { cliente, telefono, fechaEvento, montajeEvento, desmontajeEvento, presupuestoInterno, lugar, vigencia, descuento, anticipo } = origen;
+  const { cliente, telefono, fechaEvento, montajeEvento, desmontajeEvento, trasladoAntesMin, trasladoDespuesMin, presupuestoInterno, lugar, vigencia, descuento, anticipo } = origen;
   let versionId: number;
   try {
     const nueva = await db.version.create({
       data: {
         cotizacionId: origen.cotizacionId, numero: origen.numero + 1,
-        cliente, telefono, fechaEvento, montajeEvento, desmontajeEvento, presupuestoInterno, lugar, vigencia, descuento, anticipo,
+        cliente, telefono, fechaEvento, montajeEvento, desmontajeEvento, trasladoAntesMin, trasladoDespuesMin, presupuestoInterno, lugar, vigencia, descuento, anticipo,
         lineas: { createMany: { data: origen.lineas.map(({ id: _id, versionId: _version, ...linea }) => linea) } },
       },
     });

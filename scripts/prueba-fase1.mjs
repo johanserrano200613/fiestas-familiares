@@ -16,7 +16,7 @@ const conjuntoRuta = base + ".respaldo";
 const baseAnterior = base + ".anterior";
 const env = {
   ...process.env,
-  FIESTAS_MODO: "equipo",
+  FIESTAS_MODO: "individual",
   DATABASE_URL: "file:" + base,
   NEXT_TELEMETRY_DISABLED: "1",
   // Simula el encabezado que sobrescribe el proxy de confianza en producción.

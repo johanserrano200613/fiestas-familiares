@@ -1,6 +1,6 @@
 import { evaluar } from "./costos";
 import { flujoEventos, margenObjetivo } from "./negocio";
-import { costoDesdeCatalogo, estimarPresupuesto, extrasVacios, type EdicionCosto } from "./presupuesto";
+import { costoDesdeCatalogo, estimarPresupuesto, extrasVacios, leerPresupuesto, type EdicionCosto } from "./presupuesto";
 import { parsePhoneNumberFromString } from "libphonenumber-js/max";
 import type { Prisma } from "../generated/prisma/client";
 import { db } from "./db";
@@ -27,6 +27,27 @@ export const incluirVersion = {
 
 export type VersionCompleta = Prisma.VersionGetPayload<{ include: typeof incluirVersion }>;
 
+const servicioVisible = {
+  id:true,nombre:true,categoria:true,unidad:true,incluye:true,precioBase:true,minimo:true,maximo:true,ejemplo:true,
+} as const satisfies Prisma.ServicioSelect;
+
+export async function serviciosParaCotizar(admin: boolean) {
+  const consulta = { where:{activo:true}, orderBy:[{categoria:"asc"},{nombre:"asc"}] } satisfies Prisma.ServicioFindManyArgs;
+  return admin
+    ? db.servicio.findMany({...consulta, select:{...servicioVisible,costoUnidad:true,horas:true,personas:true,tarifa:true,responsableId:true}})
+    : db.servicio.findMany({...consulta, select:servicioVisible});
+}
+
+export function versionParaCotizar(version: VersionCompleta & { trasladoAntesMin?: number; trasladoDespuesMin?: number }, admin: boolean) {
+  const { id, revision, cliente, telefono, fechaEvento, montajeEvento, desmontajeEvento, lugar, vigencia, descuento, anticipo } = version;
+  return {id,revision,cliente,telefono,fechaEvento,montajeEvento,desmontajeEvento,lugar,vigencia,descuento,anticipo,
+    trasladoAntesMin:version.trasladoAntesMin??0,trasladoDespuesMin:version.trasladoDespuesMin??0,
+    ...(admin ? {presupuestoInterno:version.presupuestoInterno} : {}),
+    lineas:version.lineas.map(({id,servicioId,descripcion,unidad,incluye,cantidad,precioBase,precioCobrado,minimo,maximo}) =>
+      ({id,servicioId,descripcion,unidad,incluye,cantidad,precioBase,precioCobrado,minimo,maximo})),
+  };
+}
+
 export function numeroId(ruta: string) {
   return /^[1-9]\d*$/.test(ruta) && Number(ruta) <= 2_147_483_647 ? Number(ruta) : null;
 }
@@ -49,7 +70,7 @@ function validarFecha(valor: string, conHora: boolean) {
   return fecha.toISOString().startsWith(valor);
 }
 
-export async function leerCotizacion(form: FormData, anterior: VersionCompleta | null) {
+export async function leerCotizacion(form: FormData, anterior: VersionCompleta | null, admin = false) {
   const cliente = texto(form.get("cliente"), "cliente", 100);
   const telefono = normalizarTelefono(texto(form.get("telefono"), "teléfono", 40));
   const fechaEvento = texto(form.get("fechaEvento"), "fecha del evento", 16, true);
@@ -78,9 +99,14 @@ export async function leerCotizacion(form: FormData, anterior: VersionCompleta |
     where: { activo: true, id: { in: capturadas.flatMap((fila) => Number.isInteger(fila?.servicioId) ? [fila.servicioId] : []) } },
     include: { responsable: { select: { nombre: true } } },
   });
+  const vistas = new Set<number>();
   const lineas = capturadas.map((fila, orden): Prisma.LineaCreateWithoutVersionInput => {
     if (!fila || typeof fila !== "object") throw new ErrorFormulario("Revisa la línea " + (orden + 1) + ".");
     const guardada = anterior?.lineas.find((linea) => linea.id === fila.id && linea.servicioId === fila.servicioId);
+    if (fila.id !== undefined && (!guardada || vistas.has(guardada.id))) {
+      throw new ErrorFormulario("Una línea guardada cambió. Recarga y vuelve a intentar.");
+    }
+    if (guardada) vistas.add(guardada.id);
     const servicio = catalogo.find((item) => item.id === fila.servicioId);
     if (fila.servicioId !== null && !servicio && !guardada) {
       throw new ErrorFormulario("Un servicio dejó de estar disponible. Retíralo y selecciona otro.");
@@ -120,40 +146,62 @@ export async function leerCotizacion(form: FormData, anterior: VersionCompleta |
   if (saldo < 0) throw new ErrorFormulario("El anticipo supera el total.");
   const emitir = form.get("operacion") === "emitir";
   if (flujoEventos()) {
+    const trasladoAntesMin = entero(String(form.get("trasladoAntesMin") ?? "0"), "los minutos de traslado de ida", 720);
+    const trasladoDespuesMin = entero(String(form.get("trasladoDespuesMin") ?? "0"), "los minutos de traslado de regreso", 720);
+    const anteriorPrivado = leerPresupuesto(anterior?.presupuestoInterno);
+    const porLineaGuardada = new Map(anterior?.lineas.map((linea, i) => [linea.id, {
+      servicioId: linea.servicioId, edicion: anteriorPrivado?.ediciones[i],
+    }]));
     let entrada: { ediciones?: unknown[]; extras?: Record<string, unknown> } = {};
-    try { entrada = JSON.parse(String(form.get("costeo") || "{}")); } catch {
-      throw new ErrorFormulario("No pudimos leer los costos de la fiesta.");
+    if (admin) {
+      try { entrada = JSON.parse(String(form.get("costeo") || "{}")); } catch {
+        throw new ErrorFormulario("No pudimos leer los costos de la fiesta.");
+      }
+      if (!entrada || typeof entrada !== "object" || (entrada.ediciones && !Array.isArray(entrada.ediciones))) {
+        throw new ErrorFormulario("Revisa el presupuesto de la fiesta.");
+      }
     }
-    if (!entrada || typeof entrada !== "object" || (entrada.ediciones && !Array.isArray(entrada.ediciones))) {
-      throw new ErrorFormulario("Revisa el presupuesto de la fiesta.");
-    }
-    const validarCosto = (v: unknown, max: number) => v === "" || v === undefined ? "" : String(entero(v, "el costo o personal indicado", max));
+    // Una línea guardada tiene prioridad sobre el costo vigente del catálogo. No se acepta costeo del cliente TIA.
+    const validarCosto = (v: unknown, max: number) => {
+      if (v === "" || v === undefined) return "";
+      if (!admin) {
+        const n = typeof v === "number" || (typeof v === "string" && /^\d+$/.test(v)) ? Number(v) : NaN;
+        return Number.isSafeInteger(n) && n >= 0 && n <= max ? String(n) : "";
+      }
+      return String(entero(v, "el costo o personal indicado", max));
+    };
     const ediciones = lineas.map((_, i):EdicionCosto => {
       const fila = capturadas[i];
-      const base = costoDesdeCatalogo(catalogo.find(s=>s.id===fila.servicioId));
-      const k = entrada.ediciones?.[i];
+      const anteriorLinea = porLineaGuardada.get(fila.id);
+      const guardado = anteriorLinea && anteriorLinea.servicioId === fila.servicioId ? anteriorLinea.edicion : undefined;
+      const base = guardado ?? costoDesdeCatalogo(catalogo.find(s=>s.id===fila.servicioId));
+      const k = admin ? entrada.ediciones?.[i] : undefined;
       const e = k && typeof k === "object" ? { ...base, ...k } as EdicionCosto : base;
       return {unidad:validarCosto(e.unidad,MAX_PRECIO), personas:validarCosto(e.personas,100),
         bloques:validarCosto(e.bloques,500), tarifa:validarCosto(e.tarifa,MAX_PRECIO),
         frecuencia:e.frecuencia === "jornada" ? "jornada" : "hora",
-        responsable:e.responsable === undefined || e.responsable === "" ? e.responsable
-          : String(entero(e.responsable,"el responsable",2_147_483_647,1))};
+        responsable:admin && e.responsable !== undefined && e.responsable !== ""
+          ? String(entero(e.responsable,"el responsable",2_147_483_647,1))
+          : admin ? e.responsable : (lineas[i].responsableId == null ? undefined : String(lineas[i].responsableId))};
     });
-    const responsables=await db.usuario.findMany({where:{
-      id:{in:[...new Set(ediciones.map(e=>Number(e.responsable)).filter(x=>x>0))]},rol:"RESPONSABLE",activo:true,
-    },select:{id:true,nombre:true}});
-    ediciones.forEach((e,i)=>{
-      if(e.responsable===undefined) return;
-      const persona=responsables.find(r=>r.id===Number(e.responsable));
-      if(e.responsable!=="" && !persona) throw new ErrorFormulario("Un responsable ya no está activo. Elige otro para esa línea.");
-      lineas[i].responsableId=persona?.id??null;
-      lineas[i].responsable=persona?.nombre??null;
-    });
+    if (admin) {
+      const responsables=await db.usuario.findMany({where:{
+        id:{in:[...new Set(ediciones.map(e=>Number(e.responsable)).filter(x=>x>0))]},rol:"RESPONSABLE",activo:true,
+      },select:{id:true,nombre:true}});
+      ediciones.forEach((e,i)=>{
+        if(e.responsable===undefined) return;
+        const persona=responsables.find(r=>r.id===Number(e.responsable));
+        if(e.responsable!=="" && !persona) throw new ErrorFormulario("Un responsable ya no está activo. Elige otro para esa línea.");
+        lineas[i].responsableId=persona?.id??null;
+        lineas[i].responsable=persona?.nombre??null;
+      });
+    }
+    const extrasAnteriores = anteriorPrivado?.extras ?? extrasVacios;
     const extras = {
-      transporte: validarCosto(entrada.extras?.transporte ?? extrasVacios.transporte, MAX_PRECIO),
-      equipo: validarCosto(entrada.extras?.equipo ?? extrasVacios.equipo, MAX_PRECIO),
-      otros: validarCosto(entrada.extras?.otros ?? extrasVacios.otros, MAX_PRECIO),
-      colchon: validarCosto(entrada.extras?.colchon ?? extrasVacios.colchon, MAX_PRECIO),
+      transporte: validarCosto(entrada.extras?.transporte ?? extrasAnteriores.transporte, MAX_PRECIO),
+      equipo: validarCosto(entrada.extras?.equipo ?? extrasAnteriores.equipo, MAX_PRECIO),
+      otros: validarCosto(entrada.extras?.otros ?? extrasAnteriores.otros, MAX_PRECIO),
+      colchon: validarCosto(entrada.extras?.colchon ?? extrasAnteriores.colchon, MAX_PRECIO),
     };
     const margen = margenObjetivo() ?? 20;
     const p = estimarPresupuesto(lineas.map((l,i)=>({
@@ -166,20 +214,13 @@ export async function leerCotizacion(form: FormData, anterior: VersionCompleta |
       if (lineas.some((l,i)=>!l.responsableId && (Number(ediciones[i].personas)>0 || capturadas[i].servicioId !== null && /sonido|decoraci[oó]n|flores|luces|fotograf[ií]a/i.test(l.descripcion)))) {
         throw new ErrorFormulario("Asigna un responsable en el catálogo para los servicios que requieren aviso.");
       }
-      if (!p.completo) throw new ErrorFormulario("Completa todos los costos y revisa el montaje de servicios repetidos antes de emitir.");
-      if (p.costo > MAX_PRECIO || p.total > MAX_PRECIO) throw new ErrorFormulario("El total supera el límite permitido por fiesta.");
-      if (p.bajoCosto.length) throw new ErrorFormulario("Por debajo del costo después del descuento: " + p.bajoCosto.join(", ") + ".");
-      if (p.precioMinimo!==null && (p.total<=p.costo || p.total<p.precioMinimo)) {
-        throw new ErrorFormulario("El valor no alcanza el margen mínimo. Venta necesaria (COP): "+p.precioMinimo+".");
-      }
+      if (p.total > MAX_PRECIO) throw new ErrorFormulario("El total supera el límite permitido por fiesta.");
     }
     return {cabecera:{costoEstimado:p.completo&&p.costo<=MAX_PRECIO?p.costo:null,presupuestoInterno:JSON.stringify({...p,ediciones,extras}),
-      cliente,telefono,fechaEvento:fechaEvento||null,montajeEvento:montajeEvento||null,desmontajeEvento:desmontajeEvento||null,lugar,vigencia,descuento,anticipo},lineas};
+      cliente,telefono,fechaEvento:fechaEvento||null,montajeEvento:montajeEvento||null,desmontajeEvento:desmontajeEvento||null,trasladoAntesMin,trasladoDespuesMin,
+      lugar,vigencia,descuento,anticipo},lineas};
   }
   const estimacion = evaluar(capturadas, catalogo, total);
-  if (form.get("operacion") === "emitir" && total <= estimacion.costo) {
-    throw new ErrorFormulario("El precio no deja ganancia sobre los costos conocidos. Revisa los precios o guarda un borrador.");
-  }
-  const costoEstimado = estimacion.faltan ? null : estimacion.costo;
+  const costoEstimado = estimacion.faltan || estimacion.costo > MAX_PRECIO ? null : estimacion.costo;
   return { cabecera: { costoEstimado, cliente, telefono, fechaEvento: fechaEvento || null, lugar, vigencia, descuento, anticipo }, lineas };
 }

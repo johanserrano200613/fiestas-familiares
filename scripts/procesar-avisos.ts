@@ -3,9 +3,9 @@ import { readFile } from "node:fs/promises";
 import { db } from "../lib/db";
 import { flujoEventos } from "../lib/negocio";
 import { prepararRecordatoriosFinancieros } from "../lib/recordatorios-finanzas";
-import type { MensajeOrden, MensajePrivado, PlanAvisos } from "../lib/avisos-fiesta";
+import { intervaloOperativo, type MensajeOrden, type MensajePrivado, type PlanAvisos } from "../lib/avisos-fiesta";
 
-type ConfigAgenda = Omit<PlanAvisos,"responsables"|"equipos"> & {cancelado:boolean};
+type ConfigAgenda = Omit<PlanAvisos,"responsables"|"equipos"> & {cancelado:boolean;tentativa?:boolean};
 class ConfigError extends Error {}
 class Definitivo extends Error {}
 class Incierto extends Error {}
@@ -42,18 +42,17 @@ async function tokenGoogle() {
   return oauth.token;
 }
 
-function fechaCO(valor:string){ return valor+":00-05:00"; }
 async function enviarCalendario(cotizacionId:number, p:ConfigAgenda) {
   const cal=necesario("FIESTAS_GOOGLE_CALENDAR_ID");
   const base=`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(cal)}/events`;
   const id=createHash("sha256").update("fiestas:" + cal + ":" + necesario("FIESTAS_INSTANCIA_ID") + ":" + cotizacionId).digest("hex");
-  const fin= p.desmontajeEvento ? fechaCO(p.desmontajeEvento)
-    : new Date(Date.parse(fechaCO(p.fechaEvento))+2*3600*1000).toISOString();
+  const {inicio,fin}=intervaloOperativo(p);
   const dato={
-    id, visibility:"private", summary:`Fiesta #${cotizacionId} · ${p.anticipoPendiente?"Anticipo pendiente":"Aceptada"}`,
-    description:`Montaje: ${p.montajeEvento?.replace("T"," ") ?? "por definir"}\nEvento: ${p.fechaEvento.replace("T"," ")}\nDesmontaje: ${p.desmontajeEvento?.replace("T"," ") ?? "por definir (bloque provisional de 2 h desde el inicio del evento)"}`,
-    location:p.lugar, start:{dateTime:fechaCO(p.montajeEvento??p.fechaEvento),timeZone:"America/Bogota"},
-    end:{dateTime:fin,timeZone:"America/Bogota"},
+    id, visibility:"private", status:p.tentativa?"tentative":"confirmed",
+    summary:`Fiesta #${cotizacionId} · ${p.tentativa?"Tentativa: revisar disponibilidad":p.anticipoPendiente?"Anticipo pendiente":"Aceptada"}`,
+    description:`Montaje: ${p.montajeEvento?.replace("T"," ") ?? "por definir"}\nEvento: ${p.fechaEvento.replace("T"," ")}\nDesmontaje: ${p.desmontajeEvento?.replace("T"," ") ?? "por definir (bloque provisional de 2 h desde el inicio del evento)"}\nTraslados: ${p.trasladoAntesMin??0} min antes, ${p.trasladoDespuesMin??0} min después.`,
+    location:p.lugar,start:{dateTime:inicio.toISOString(),timeZone:"America/Bogota"},
+    end:{dateTime:fin.toISOString(),timeZone:"America/Bogota"},
   };
   const token=await tokenGoogle();
   const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};
@@ -147,8 +146,18 @@ async function procesar() {
         continue;
       }
     }
-    const toma=await db.avisoFiesta.updateMany({
-      where:{clave:item.clave,estado:"pendiente"},data:{estado:"procesando",inicio:new Date()}
+    const toma=await db.$transaction(async tx=>{
+      await tx.$executeRaw`UPDATE "AvisoFiesta" SET "estado" = "estado" WHERE 0`;
+      if (item.tipo==="orden") {
+        const evento=await tx.eventoOperativo.findUnique({where:{cotizacionId:item.cotizacionId},select:{requiereRevision:true}});
+        if(evento?.requiereRevision) {
+          await tx.avisoFiesta.updateMany({where:{clave:item.clave,estado:"pendiente"},
+            data:{estado:"omitido",detalle:"Encargo retenido por cruce operativo."}});
+          return {count:0};
+        }
+      }
+      return tx.avisoFiesta.updateMany({where:{clave:item.clave,estado:"pendiente"},
+        data:{estado:"procesando",inicio:new Date()}});
     });
     if (!toma.count) continue;
     const update: {estado:string;procesado:Date;referencia?:string;detalle?:string} = {estado:"simulado",procesado:new Date()};

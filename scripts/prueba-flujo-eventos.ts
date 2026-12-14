@@ -11,7 +11,7 @@ async function main() {
   const dir=mkdtempSync(join(tmpdir(),"fiestas-e2e-"));
   const origen="http://127.0.0.1:38327";
   Object.assign(process.env,{
-    DATABASE_URL:"file:"+dir+"/fiestas.sqlite", FIESTAS_MODO:"equipo", FIESTAS_FLUJO_EVENTOS:"1",
+    DATABASE_URL:"file:"+dir+"/fiestas.sqlite", FIESTAS_MODO:"equipo",
     FIESTAS_INTEGRACIONES:"simular", FIESTAS_URL_PUBLICA:origen, NEXT_TELEMETRY_DISABLED:"1",
     FIESTAS_PDF_DIR:dir+"/pdfs", FIESTAS_CONFIG_PDF:dir+"/pdf.json", FIESTAS_IMAGENES_PDF:dir+"/img.json",
   });
@@ -98,9 +98,36 @@ async function main() {
         await expect.poll(()=>db.movimientoFiesta.count({where:{tipo:"pago"}})).toBe(i+1);
       }
       const texto=await ficha.innerText();
-      for(const importe of ["1.600.000","1.500.000","600.000"]) assert.ok(texto.includes(importe),importe+" falta en la ficha");
+      for(const importe of ["1.600.000","1.500.000","800.000"]) assert.ok(texto.includes(importe),importe+" falta en la ficha");
       assert.ok((await cliente.locator("body").innerText()).includes("Aceptada"));
       assert.ok(!(await cliente.locator("body").innerText()).includes("Plata de esta fiesta"));
+      assert.ok(!texto.includes("Ganancia prevista"),"TIA no debe ver la ganancia");
+      assert.ok(texto.includes("500.000"),"Debe ver la caja");
+      await expect(app.getByText("Falta personal",{exact:true})).toBeVisible();
+      await app.getByText("Registrar respuesta por teléfono o WhatsApp",{exact:true}).tap();
+      await app.locator('select[name="responsable"]').selectOption(String(sonido.id));
+      await app.locator('select[name="respuesta"]').selectOption("Rechazada");
+      await app.locator('select[name="canal"]').selectOption("Llamada");
+      await app.getByRole("button",{name:"Guardar respuesta"}).tap();
+      await expect.poll(()=>db.decisionFiesta.count({where:{tipo:"respuesta",autorId:tia.id}})).toBe(1);
+      await app.getByText("Cancelar este evento",{exact:true}).tap();
+      await app.getByLabel("Confirmo la cancelación").check();
+      await app.getByRole("button",{name:"Cancelar evento",exact:true}).tap();
+      await expect(app.getByText("Devolución por decidir",{exact:true})).toBeVisible();
+      await app.locator('select[name="resolucion"]').selectOption("devuelto");
+      await app.getByLabel("Monto ya devuelto (si aplica)").fill("500000");
+      await app.getByLabel(/Confirmo que, si hubo devolución/).check();
+      await app.getByLabel("Motivo o referencia").fill("Comprobante de prueba; se retiene el resto");
+      const guardarDecision=app.getByRole("button",{name:"Guardar decisión"});
+      const campos=await guardarDecision.evaluate((b: HTMLButtonElement)=>Array.from(new FormData(b.form!).entries()));
+      assert.equal(new Map(campos).get("motivo"),"Comprobante de prueba; se retiene el resto",JSON.stringify(campos));
+      const confirmacion=app.waitForResponse(r=>r.request().method()==="POST" && new URL(r.url()).pathname==="/cotizaciones/"+v.id);
+      await guardarDecision.tap();
+      await confirmacion;
+      await expect.poll(()=>db.decisionFiesta.count({where:{tipo:"devolucion",monto:500000}})).toBe(1);
+      await expect(app.getByText("Cancelada",{exact:true})).toBeVisible();
+      assert.equal(await db.decisionFiesta.count({where:{tipo:"respuesta",respuesta:"Rechazada"}}),1);
+      assert.equal(await db.movimientoFiesta.count(),3,"No debe inventar pagos ni cobros.");
       console.log("Flujo web: cotizar, aceptar, agendar, asignar destinatarios, abonar y pagar en móvil.");
     } finally {await browser.close();}
   } finally {
