@@ -36,26 +36,7 @@ El instalador exige que la primera copia se haya generado y restaurado antes de 
 
 - Actualizar en Catálogo los valores, costos, personas por montaje y responsables. Desactivar la casilla Precio de ejemplo únicamente al verificar el precio. Los ejemplos se pueden guardar como borradores.
 - En Equipo, entregar una vez el enlace privado de tareas a cada trabajador. Guardar el teléfono y activar el permiso solo con su consentimiento.
-- Para la primera prueba usar únicamente un número propio autorizado. Aceptar una cotización real, revisar personal y horario, marcar la opción de WhatsApp y confirmar la cotización. El mensaje identifica fecha y tarea pendiente, sin contacto del cliente ni claves. El trabajador abre su buzón para responder. Solo hay un recordatorio si sigue pendiente cuando faltan menos de dos horas y ya pasó una hora desde el primer aviso.
-- Si aparece un estado incierto, revisar el chat antes de enviar manualmente. Un envío no prueba lectura. Al vencer el plazo usar Hoy. El envío de la cotización al cliente sigue siendo manual.
-- Para parar el proceso ejecutar `systemctl --user disable --now serranos.service`, revocar la clave de computador en Mi negocio y desvincular la sesión en WhatsApp. No se detiene el cotizador.
-
-## Asistente para la coordinadora
-
-Con el servicio actualizado y conectado, abrir una sola vez Mi negocio → Conexiones → Asistente. Enviar el código generado desde el celular de coordinación al WhatsApp secundario en menos de diez minutos. Son dos números distintos. No registrar a la coordinadora como trabajadora. Solo funciona en chats individuales con celulares colombianos. Revocar el asistente al cambiar o perder el celular. Proteger el equipo, la clave del puente y el acceso web, porque dan acceso a información del negocio y operaciones de coordinación.
-
-- En el catálogo configurar para cada servicio los responsables habituales, la cantidad de personas y el equipo exclusivo. Guardar permisos de WhatsApp en Equipo. Con el asistente vinculado, aceptar desde el enlace inicia automáticamente el reparto con protección de día completo. Si faltan asignaciones, hay cruces o líneas libres, revisar manualmente la reserva. La aceptación comercial se conserva.
-- Escribir HOY, MAÑANA, AGENDA, COBRAR, PAGAR o COTIZACIONES. El resumen se intenta una vez al día entre las 8 y las 20 de Colombia cuando esté conectado. No se repiten envíos inciertos.
-- Ejemplos de registro en mensajes separados. Reemplazar el número de ejemplo por el correcto y esperar la solicitud de confirmación.
-
-    Cliente confirmó #12
-
-    Me pagaron 200 mil #12 transferencia
-
-    Confirmar fecha #12
-
-    Le pagué a Ana 80 mil #12 efectivo de 120 mil
-
-- Confirmar con SÍ y los cuatro dígitos recibidos, o responder NO. El código caduca en cinco minutos. Se registra el pago en pesos, sin mover dinero. El primer pago individual exige el total acordado. Se admiten efectivo, transferencia y otro. Para corregir movimientos usar la web.
-- El trabajador contesta ACEPTO o RECHAZO seguido del código de tarea. BAJA desactiva los avisos. Cada empleado autorizado necesita su propio número. Los mensajes de más de cinco minutos no se procesan. Si se pierde la conexión, verificar el estado antes de repetir.
-- Si estaba instalada la versión anterior, desde la carpeta serranos ejecutar git pull --ff-only y luego systemctl --user restart serranos.service. No es necesario volver a crear una clave del computador que siga vigente.
+- En Equipo registra un celular autorizado para pruebas. Configura responsables y cantidades en el catálogo.
+- En Mi negocio → Conexiones activa el reparto automático. La aceptación en la web o por el cliente prepara un aviso por persona, excepto ejemplos. Si faltan datos revisa la asignación manual.
+- El teléfono envía el enlace privado de cada encargo. Quien tenga ese enlace puede aceptar o rechazar esa tarea. No lo reenvíes. Comprueba la respuesta en la web.
+- No se procesan comandos, pagos ni consultas por chat. No hay recordatorios automáticos. Verifica los envíos inciertos antes de repetirlos.
