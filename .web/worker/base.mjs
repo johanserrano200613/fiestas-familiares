@@ -1,3 +1,4 @@
+import {calendario,proximo} from "./enlaces.mjs"
 import {colision,instante,pagado} from "../fuente/operacion.mjs"
 import {saldo} from "../fuente/saldos.ts"
 import {catalogoHappy} from "./semilla.js"
@@ -115,6 +116,7 @@ async function emitir(db,id,e,d,origin){
  const total=lineas.reduce((a,l)=>a+l.cantidad*l.precioCobrado,0)-v.descuento
  const analisis=evaluar(lineas,e.catalogo,total)
  const borrador=d.operacion==="guardar"
+ exigir(!equipo||borrador||!ejemplo,"Actualiza los precios de ejemplo del catálogo antes de emitir.")
  exigir(borrador||total>analisis.costo,"El precio no cubre los costos con utilidad. Ajusta el precio o guarda un borrador.")
  const datos={...v,lineas,cliente:d.cliente,telefono:d.telefono||"",fechaEvento:d.fechaEvento||null,lugar:String(d.lugar||"").slice(0,200),analisis}
  const meta={serviciosUsados:[...new Set(lineas.map(l=>l.servicioId).filter(Boolean))],codigo,grupo,version,cliente:d.cliente,telefono:datos.telefono,total,fechaEvento:datos.fechaEvento,vigencia:v.vigencia,creado,borrador,ejemplo,anticipo:d.anticipo,marca:e.marca.nombre}
@@ -139,7 +141,10 @@ async function accion(db,id,e,d,origin){
  const m=e.lista.find(x=>x.codigo===d.codigo&&!x.archivado)
  const reserva=e.reservas.find(x=>x.codigo===d.codigo)
  const nuevo=()=>Date.now()
- if(tipo==="renovar"){exigir(/^[a-f0-9]{64}$/.test(d.huella));e.acceso=d.huella}
+ if(tipo==="conexion"&&tia){
+  exigir(["agenda","puente"].includes(d.servicio)&&(!d.clave||/^[a-f0-9]{64}$/.test(d.clave)))
+  e[d.servicio]=d.clave||null
+ }else if(tipo==="renovar"){exigir(/^[a-f0-9]{64}$/.test(d.huella));e.acceso=d.huella}
  else if(tipo==="marca"){
   const a=d.marca
   exigir(texto(a.nombre,70)&&a.condiciones.length<=600&&a.contacto.length<=120&&a.actividad.length<=90)
@@ -154,6 +159,7 @@ async function accion(db,id,e,d,origin){
   const p=e.personal.find(p=>p.id===d.id)
   exigir(p&&(!d.celular||/^573\d{9}$/.test(d.celular)),"Revisa el celular.")
   p.celular=d.celular||""
+  p.permiso=!!p.celular&&d.permiso===true
  }else if(tipo==="rotar"&&tia){
   e.personal.find(p=>p.id===d.id).clave=azar()
  }else if(tipo==="servicio"){
@@ -221,7 +227,7 @@ async function accion(db,id,e,d,origin){
        asignados.set(persona,tareas)
       }
      })
-     const r={inicio:d.inicio||"",fin:d.fin||"",traslado:d.traslado??0,codigo:m.codigo,grupo:m.grupo,fecha:m.fechaEvento,lugar:datos.lugar,limite:Math.min(nuevo()+dia,Date.parse(m.fechaEvento+"-05:00")),equipos:[...equipos],personas:[...asignados].map(([id,tareas])=>({id,tareas,respuesta:"Pendiente",tarea:azar()}))}
+     const r={avisar:!!e.puente&&d.avisar===true&&!m.ejemplo,inicio:d.inicio||"",fin:d.fin||"",traslado:d.traslado??0,codigo:m.codigo,grupo:m.grupo,fecha:m.fechaEvento,lugar:datos.lugar,limite:Math.min(nuevo()+dia,Date.parse(m.fechaEvento+"-05:00")),equipos:[...equipos],personas:[...asignados].map(([id,tareas])=>({id,tareas,respuesta:"Pendiente",tarea:azar()}))}
      validarHorario(r)
      if(r.inicio)r.limite=Math.min(r.limite,instante(r.inicio))
      sinCruces(e,r)
@@ -272,6 +278,12 @@ async function manejar(request,env){
  if(pathname.startsWith("/api/")){
   if(!permitido(request,post))return json({error:"Espera un minuto e intenta de nuevo."},429)
   if(Number(request.headers.get("content-length"))>1000000)return json({},413)
+  const agenda=pathname.match(/^\/api\/agenda\/([a-f0-9]{64})\.ics$/)
+  if(agenda&&!post){
+   const e=await leer(db,"tia")
+   if(e.agenda!==await hash(agenda[1]))return json({},404)
+   return new Response(request.method==="HEAD"?null:calendario(e),{headers:{...headers,"Content-Type":"text/calendar; charset=utf-8"}})
+  }
   const pub=pathname.match(/^\/api\/(c|verificar)\/([0-9a-f]{32})$/)
   if(pub){
    if(post&&(pub[1]!=="c"||searchParams.has("pdf")))return json({},405)
@@ -332,11 +344,36 @@ async function manejar(request,env){
    }
    return json(buzon(e,p))
   }
+  if(pathname==="/api/puente"&&post){
+   const e=await leer(db,"tia")
+   if(!e.puente||e.puente!==await hash(token))return json({},403)
+   const d=await request.json()
+   if(d.tipo==="consultar")return json({pendiente:!!proximo(e,Date.now())})
+   if(d.tipo==="tomar"){
+    const paso=proximo(e,Date.now())
+    if(!paso)return json({pendiente:false})
+    // Reservar antes de entregar el mensaje. Un fallo ambiguo exige revisión manual.
+    const lote=azar()
+    paso.p.avisos??=[]
+    paso.p.avisos.push({lote,estado:"incierto",fecha:Date.now()})
+    await guardar(db,"tia",e)
+    return json({lote,numero:paso.numero,texto:paso.texto})
+   }
+   if(d.tipo==="resultado"){
+    const aviso=e.reservas.flatMap(r=>r.personas.flatMap(p=>p.avisos||[])).find(a=>a.lote===d.lote)
+    exigir(aviso&&aviso.estado==="incierto"&&["enviado","fallido"].includes(d.estado))
+    aviso.estado=d.estado
+    await guardar(db,"tia",e)
+    return json({ok:true})
+   }
+   return json({},400)
+  }
   const id=pathname.split("/")[2]
   if(!["hermana","tia"].includes(id))return json({},403)
   const huella=await hash(token)
   const e=await leer(db,id)
-  if(e.acceso?e.acceso!==huella:llaves[huella]!==id)return json({error:"Abre el enlace privado de tu negocio."},403)
+  const copiaPc=id==="tia"&&e.puente===huella&&!post&&searchParams.get("respaldo")==="1"
+  if(!copiaPc&&(e.acceso?e.acceso!==huella:llaves[huella]!==id))return json({error:"Abre el enlace privado de tu negocio."},403)
   const codigo=pathname.split("/")[3]
   if(codigo==="historial"&&!post){
    const fecha=searchParams.get("fecha")
@@ -346,6 +383,8 @@ async function manejar(request,env){
    const anterior=JSON.parse(row.estado)
    // Al recuperar un día anterior conservar los accesos vigentes.
    anterior.acceso=e.acceso
+   anterior.agenda=e.agenda
+   anterior.puente=e.puente
    for(const p of anterior.personal)p.clave=e.personal.find(x=>x.id===p.id)?.clave||azar()
    return json(anterior)
   }
