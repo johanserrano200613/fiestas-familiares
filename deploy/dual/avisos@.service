@@ -1,0 +1,19 @@
+[Unit]
+Description=Cola de avisos de %i
+After=network-online.target
+RequiresMountsFor=/var/lib/fiestas/%i
+ConditionPathIsMountPoint=/var/lib/fiestas
+
+[Service]
+Type=oneshot
+User=fiestas-%i
+EnvironmentFile=/etc/cotizador/%i.env
+WorkingDirectory=/opt/cotizador/actual
+ExecStart=/usr/bin/env node --import tsx scripts/procesar-avisos.ts
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/fiestas/%i
+PrivateTmp=true
+UMask=0077
+TimeoutStartSec=15min

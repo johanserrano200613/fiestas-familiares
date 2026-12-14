@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { conEquipo, margenObjetivo } from "../../../lib/negocio";
+import { conEquipo, flujoEventos, margenObjetivo } from "../../../lib/negocio";
 import { exigirRol } from "../../../lib/auth";
 import { db } from "../../../lib/db";
 import { FormularioCotizacion } from "../formulario";
@@ -22,7 +22,10 @@ export default async function NuevaCotizacion() {
       select: { id: true, nombre: true, lineas: { orderBy: { id: "asc" }, select: { servicioId: true, cantidad: true } } },
     }),
   ]);
-  const avisos = conEquipo() ? await db.reserva.count({where:{confirmada:null,OR:[
+  const responsables = flujoEventos() ? await db.usuario.findMany({
+    where:{rol:"RESPONSABLE",activo:true},select:{id:true,nombre:true},orderBy:{nombre:"asc"},
+  }) : [];
+  const avisos = conEquipo() && !flujoEventos() ? await db.reserva.count({where:{confirmada:null,OR:[
     {tareas:{some:{respuesta:"Rechazada"}}},
     {limite:{lt:new Date()},tareas:{some:{respuesta:"Pendiente"}}},
     {tareas:{every:{respuesta:"Aceptada"}}}
@@ -31,7 +34,7 @@ export default async function NuevaCotizacion() {
     <section className="space-y-5">
       <h1 className="titulo">Nueva cotización</h1>
       {avisos > 0 && <Link className="aviso block" href="/agenda">Revisar agenda · {avisos} por atender →</Link>}
-      <FormularioCotizacion margen={margenObjetivo()} usuarioId={usuario.id} servicios={servicios} plantillas={plantillas} vigenciaInicial={vigenciaEnSieteDias()} />
+      <FormularioCotizacion equipo={flujoEventos()} responsables={responsables} margen={margenObjetivo()} usuarioId={usuario.id} servicios={servicios} plantillas={plantillas} vigenciaInicial={vigenciaEnSieteDias()} />
     </section>
   );
 }

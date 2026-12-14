@@ -7,6 +7,8 @@ import { exigirRol } from "../../lib/auth";
 import { incluirVersion, leerCotizacion } from "../../lib/cotizacion";
 import { certificarPDF } from "../../lib/certificacion-pdf";
 import { db } from "../../lib/db";
+import { flujoEventos } from "../../lib/negocio";
+import { hoyColombia, leerPlanAceptacion, programarAceptacion, revisarCambioFinanciero } from "../../lib/avisos-fiesta";
 import { ErrorFormulario } from "../../lib/validacion";
 
 export async function guardarCotizacion(id: number | null, revision: number, _error: string, form: FormData) {
@@ -65,13 +67,13 @@ export async function crearVersion(id: number) {
   const ultima = origen.cotizacion.versiones[0];
   if (!ultima.emitida || ultima.id !== id) redirect(`/cotizaciones/${ultima.id}`);
 
-  const { cliente, telefono, fechaEvento, lugar, vigencia, descuento, anticipo } = origen;
+  const { cliente, telefono, fechaEvento, montajeEvento, desmontajeEvento, presupuestoInterno, lugar, vigencia, descuento, anticipo } = origen;
   let versionId: number;
   try {
     const nueva = await db.version.create({
       data: {
         cotizacionId: origen.cotizacionId, numero: origen.numero + 1,
-        cliente, telefono, fechaEvento, lugar, vigencia, descuento, anticipo,
+        cliente, telefono, fechaEvento, montajeEvento, desmontajeEvento, presupuestoInterno, lugar, vigencia, descuento, anticipo,
         lineas: { createMany: { data: origen.lineas.map(({ id: _id, versionId: _version, ...linea }) => linea) } },
       },
     });
@@ -106,7 +108,7 @@ export async function marcarAceptada(
 ) {
   const usuario = await exigirRol("TIA", "ADMIN");
   const version = await db.version.findFirst({
-    where: { id, enviada: { not: null } }, select: { cotizacionId: true },
+    where: { id, ...(flujoEventos() ? { emitida: { not:null } } : { enviada:{not:null} }) }, select: { cotizacionId: true },
   });
   if (!version) notFound();
   if (aceptadaAnteriorId === id) return "";
@@ -115,6 +117,19 @@ export async function marcarAceptada(
   }
 
   const registrada = await db.$transaction(async (tx) => {
+    await tx.$executeRaw`UPDATE "Cotizacion" SET "id" = "id" WHERE 0`;
+    let plan;
+    if (flujoEventos()) {
+      const candidata = await tx.version.findFirst({
+        where:{cotizacionId:version.cotizacionId,emitida:{not:null}},orderBy:{numero:"desc"}
+      });
+      if (candidata?.id !== id || candidata.revocado || candidata.vigencia < hoyColombia()) return "Solo se acepta la última versión vigente.";
+      const lectura = await leerPlanAceptacion(tx,id);
+      if (!lectura.plan) return lectura.error;
+      const finanzas = await revisarCambioFinanciero(tx,version.cotizacionId,id);
+      if (finanzas.anticipoPendiente === undefined) return finanzas.error;
+      plan = { ...lectura.plan, anticipoPendiente:finanzas.anticipoPendiente };
+    }
     if (aceptadaAnteriorId && await tx.reserva.findUnique({where:{versionId:aceptadaAnteriorId}})) return false;
     const registradaEn = new Date();
     const resultado = await tx.cotizacion.updateMany({
@@ -132,6 +147,7 @@ export async function marcarAceptada(
       await tx.aceptacionCotizacion.create({
         data: { cotizacionId: version.cotizacionId, versionId: id, usuarioId: usuario.id, registradaEn },
       });
+      if (plan) await programarAceptacion(tx,version.cotizacionId,id,plan);
       return true;
     }
 
@@ -140,6 +156,7 @@ export async function marcarAceptada(
     return cotizacion.versionAceptadaId === id;
   });
 
+  if (typeof registrada === "string") return registrada;
   if (!registrada) return "Revisa el historial y la agenda. Una versión con reserva activa no se puede reemplazar.";
   revalidatePath("/cotizaciones");
   revalidatePath("/cotizaciones/[version]", "page");

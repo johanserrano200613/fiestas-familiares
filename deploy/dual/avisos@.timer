@@ -1,0 +1,11 @@
+[Unit]
+Description=Revisar la cola de avisos de %i
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+AccuracySec=15s
+Unit=avisos@%i.service
+
+[Install]
+WantedBy=timers.target

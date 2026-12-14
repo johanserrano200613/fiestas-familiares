@@ -193,7 +193,7 @@ try {
   const sonido = pagina.getByRole("article").filter({ hasText: "Sonido para evento" });
   await sonido.getByRole("button", { name: "Sumar unidad" }).click();
   await expect(sonido.getByLabel("Cantidad", { exact: true })).toHaveValue("2");
-  await expect(pagina.getByLabel("Total de la cotización")).toHaveText("$ 700.000");
+  await expect(pagina.getByLabel("Total de agregados")).toContainText("$ 700.000");
   await sonido.getByRole("button", { name: "Restar unidad" }).click();
   await sonido.getByRole("button", { name: /Sonido para evento/ }).click();
   await sonido.getByRole("button", { name: /^Editar precio/ }).click();
@@ -204,8 +204,8 @@ try {
   await pagina.getByRole("button", { name: "Cerrar agregados" }).click();
   await pagina.getByLabel("Buscar servicio").fill("");
   await pagina.getByRole("button", { name: "Flores", exact: true }).click();
-  await pagina.getByRole("button", { name: /Arreglo floral/ }).click();
   await expect(pagina.getByRole("button", { name: "Flores", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await pagina.getByRole("button", { name: /Arreglo floral/ }).click();
   const flores = pagina.getByRole("article").filter({ hasText: "Arreglo floral" });
   await expect(flores.getByLabel("Precio base acordado para esta cotización")).toHaveValue("");
   await expect(flores.getByLabel("Precio unitario cobrado")).toHaveValue("");
@@ -216,13 +216,14 @@ try {
 
   await pagina.getByRole("button", { name: "Cerrar agregados" }).click();
   await pagina.getByRole("button", { name: "Agregar línea libre" }).click();
-  const libre = pagina.getByRole("region", { name: "Agregados a la cotización" }).getByRole("article").nth(2);
+  const libre = pagina.getByRole("dialog", { name: "Agregados a la cotización" }).getByRole("article").nth(2);
   await libre.getByLabel("Descripción").fill("Transporte");
   await libre.getByLabel("Unidad", { exact: true }).fill("viaje");
   await libre.getByLabel("Qué incluye").fill("Traslado hasta el salón.");
   await libre.getByLabel("Precio unitario cobrado").fill("50000");
   await siguiente.click();
 
+  await expect(pagina.getByText("Fecha por definir", { exact: true })).toBeVisible();
   await pagina.getByText("Más datos", { exact: true }).click();
   await expect(pagina.getByLabel("Válida hasta")).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
   await pagina.getByRole("button", { name: "Guardar borrador" }).click();
@@ -376,14 +377,15 @@ try {
   await nuevaPlantilla.getByText("Usar plantilla", { exact: true }).click();
   await nuevaPlantilla.getByRole("button", { name: "Montaje de prueba", exact: true }).click();
   await expect(nuevaPlantilla.getByText("Plantilla agregada con los precios del catálogo.")).toBeVisible();
-  await expect(nuevaPlantilla.getByRole("button", { name: "Agregados (2)", exact: true })).toBeVisible();
-  const totalPlantilla = nuevaPlantilla.getByRole("status", { name: "Total de la cotización" });
-  await expect(totalPlantilla).toHaveText("$ 390.000");
+  const agregadosPlantilla = nuevaPlantilla.getByRole("dialog", { name: "Agregados a la cotización" });
+  await expect(agregadosPlantilla.getByRole("heading", { name: "Agregados (2)", exact: true })).toBeVisible();
+  const totalPlantilla = agregadosPlantilla.getByLabel("Total de agregados");
+  await expect(totalPlantilla).toContainText("$ 390.000");
   const baseAcordada = nuevaPlantilla.getByLabel("Precio base acordado para esta cotización (COP)");
   await expect(baseAcordada).toHaveValue("");
   await baseAcordada.fill("90000");
   await nuevaPlantilla.getByLabel("Precio unitario cobrado").fill("90000");
-  await expect(totalPlantilla).toHaveText("$ 480.000");
+  await expect(totalPlantilla).toContainText("$ 480.000");
   await comprobarAncho(nuevaPlantilla, 390);
   await nuevaPlantilla.getByRole("button", { name: "Siguiente", exact: true }).click();
   await expect(nuevaPlantilla.getByLabel("Nombre del cliente", { exact: true })).toHaveValue("");
@@ -482,7 +484,7 @@ try {
   for (let i = 0; i < 10; i++) await agregar.tap();
   const abrirPanel = pruebaMovil.getByRole("button", { name: "Agregados (10)" });
   await abrirPanel.tap();
-  const panel = pruebaMovil.getByRole("region", { name: "Agregados a la cotización" });
+  const panel = pruebaMovil.getByRole("dialog", { name: "Agregados a la cotización" });
   const cerrarPanel = panel.getByRole("button", { name: "Cerrar agregados" });
   const cierre = await cerrarPanel.boundingBox();
   assert(cierre.height >= 48 && cierre.width >= 48);
@@ -497,17 +499,24 @@ try {
   }
   await cdp.send("Input.dispatchTouchEvent", {type: "touchEnd", touchPoints: []});
   await expect.poll(() => listado.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-  await panel.getByRole("button", { name: /Carpa blanca con luces cálidas/ }).last().tap();
-  await panel.getByRole("button", { name: /^Editar precio/ }).tap();
-  await panel.getByLabel("Precio unitario cobrado").fill("8450000");
-  await expect(pruebaMovil.getByLabel("Total de la cotización")).toHaveText("$ 12.500.000");
-  for (const control of [pruebaMovil.getByLabel("Total de la cotización"), abrirPanel, pruebaMovil.getByRole("button", { name: "Siguiente" })]) {
+  const panelRect = await panel.boundingBox();
+  assert(Math.abs(panelRect.y + panelRect.height - 844) <= 1, "El panel toca el borde inferior de la pantalla");
+  const ultimaLinea = panel.getByRole("article").last();
+  await ultimaLinea.getByRole("button", { name: "Quitar", exact: true }).tap();
+  await expect(panel.getByRole("heading", { name: "Agregados (9)", exact: true })).toBeVisible();
+  await panel.getByRole("button", { name: "Deshacer", exact: true }).tap();
+  await expect(panel.getByRole("heading", { name: "Agregados (10)", exact: true })).toBeVisible();
+  await ultimaLinea.getByRole("button", { name: /^Editar precio/ }).tap();
+  await ultimaLinea.getByLabel("Precio unitario cobrado").fill("8450000");
+  await expect(panel.getByLabel("Total de agregados")).toContainText("$ 12.500.000");
+  for (const control of [panel.getByLabel("Total de agregados"), cerrarPanel, panel.getByRole("button", { name: "Siguiente" })]) {
     const rect = await control.boundingBox();
     assert(rect.x >= 0 && rect.x + rect.width <= 390);
     assert(await control.evaluate(el => el.scrollWidth <= el.clientWidth));
   }
   await comprobarAncho(pruebaMovil, 390);
   await cerrarPanel.tap();
+  await expect(abrirPanel).toBeFocused();
   await pruebaMovil.reload();
   await pruebaMovil.getByRole("button", { name: "Descartar" }).tap();
   await expect(pruebaMovil.getByRole("button", { name: "Agregados (0)" })).toBeVisible();

@@ -71,6 +71,12 @@ model Servicio {
 }
 
 model Cotizacion {
+  turnos                TurnoFiesta[]
+  cargos                CargoFiesta[]
+  movimientos           MovimientoFiesta[]
+  venceCobro            String?
+  cierreFinanciero      DateTime?
+  cierreFinancieroPorId Int?
   id                    Int                    @id @default(autoincrement())
   creada                DateTime               @default(now())
   creadorId             Int
@@ -88,6 +94,7 @@ model Version {
   reserva Reserva?
   revocado Boolean @default(false)
   costoEstimado Int?
+  presupuestoInterno String?
   id                    Int                    @id @default(autoincrement())
   cotizacionId          Int
   cotizacion            Cotizacion             @relation("Versiones", fields: [cotizacionId], references: [id])
@@ -96,6 +103,8 @@ model Version {
   cliente               String
   telefono              String
   fechaEvento           String?
+  montajeEvento         String?
+  desmontajeEvento      String?
   lugar                 String
   vigencia              String
   descuento             Int
@@ -199,4 +208,88 @@ model Equipo {
   reserva Reserva @relation(fields:[versionId], references:[versionId])
   nombre String
   @@id([versionId, nombre])
+}
+
+model CargoFiesta {
+  id              Int @id @default(autoincrement())
+  cotizacionId    Int
+  cotizacion      Cotizacion @relation(fields:[cotizacionId], references:[id], onDelete:Restrict)
+  beneficiario    String
+  concepto        String
+  monto           Int
+  vence           String?
+  pagadero        Boolean @default(true)
+  creadoPorId     Int
+  creado          DateTime @default(now())
+  anulado         DateTime?
+  anuladoPorId    Int?
+  motivoAnulacion String?
+  movimientos     MovimientoFiesta[]
+
+  @@index([cotizacionId, anulado])
+}
+
+model MovimientoFiesta {
+  id           Int @id @default(autoincrement())
+  clave        String @unique
+  cotizacionId Int
+  cotizacion   Cotizacion @relation(fields:[cotizacionId], references:[id], onDelete:Restrict)
+  cargoId      Int?
+  cargo        CargoFiesta? @relation(fields:[cargoId], references:[id], onDelete:Restrict)
+  tipo         String
+  monto        Int
+  medio        String
+  persona      String
+  fecha        String
+  nota         String?
+  creadoPorId  Int
+  creado       DateTime @default(now())
+  reversaDeId  Int? @unique
+  reversaDe    MovimientoFiesta? @relation("ReversionMovimiento", fields:[reversaDeId], references:[id], onDelete:Restrict)
+  revertidoPor MovimientoFiesta? @relation("ReversionMovimiento")
+
+  @@index([cotizacionId, fecha])
+  @@index([cargoId])
+}
+
+model TurnoFiesta {
+  id            Int @id @default(autoincrement())
+  cotizacionId  Int
+  cotizacion    Cotizacion @relation(fields:[cotizacionId], references:[id], onDelete:Restrict)
+  persona       String
+  personaClave  String
+  servicioClave String
+  servicio      String
+  inicio        String
+  fin           String
+  activo        Boolean @default(true)
+  creadoPorId   Int
+
+  @@index([cotizacionId, activo])
+  @@index([personaClave, activo, inicio, fin])
+}
+
+model AvisoFiesta {
+  clave         String   @id
+  cotizacionId  Int
+  versionId     Int
+  tipo          String
+  contenido     String
+  estado        String   @default("pendiente")
+  creado        DateTime @default(now())
+  inicio        DateTime?
+  procesado     DateTime?
+  referencia    String?
+  detalle       String?
+  @@index([estado, creado])
+  @@index([cotizacionId, tipo, creado])
+}
+
+model EventoOperativo {
+  cotizacionId Int @id
+  versionId Int
+  cancelado DateTime?
+  actualizado DateTime @default(now())
+  revision Int @default(0)
+  plan String
 }

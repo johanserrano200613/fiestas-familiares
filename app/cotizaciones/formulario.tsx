@@ -2,14 +2,16 @@
 
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import type { Linea, Servicio, Version } from "../../generated/prisma/client";
-import { calcularTotales, cop, fechaColombia, MAX_PRECIO } from "../../lib/formato";
+import { calcularTotales, cop, fechaColombia, MAX_CANTIDAD, MAX_PRECIO } from "../../lib/formato";
 import { guardarCotizacion } from "./acciones";
 import { evaluar, ventaObjetivo } from "../../lib/costos";
 import { CampoDinero } from "./campo-dinero";
 import { guardadoPendiente, prefijoBorrador } from "./borrador-local";
 import { EditorLinea } from "./linea-editor";
+import { costoDesdeCatalogo, estimarPresupuesto, extrasVacios, leerPresupuesto, type EdicionCosto } from "../../lib/presupuesto";
+import { PresupuestoEditor } from "./presupuesto-editor";
 
-type ServicioCotizable = Pick<Servicio, "costoUnidad" | "horas" | "personas" | "tarifa" | "id" | "nombre" | "categoria" | "unidad" | "incluye" | "precioBase" | "minimo" | "maximo" | "ejemplo">;
+type ServicioCotizable = Pick<Servicio, "costoUnidad" | "horas" | "personas" | "tarifa" | "id" | "nombre" | "categoria" | "unidad" | "incluye" | "precioBase" | "responsableId" | "minimo" | "maximo" | "ejemplo">;
 export type LineaFormulario = {
   clave: number;
   id?: number;
@@ -43,7 +45,9 @@ function prepararBusqueda(texto: string) {
   return texto.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-CO");
 }
 
-export function FormularioCotizacion({ margen, servicios, plantillas = [], version, vigenciaInicial, usuarioId }: {
+export function FormularioCotizacion({ margen, servicios, plantillas = [], version, vigenciaInicial, usuarioId, equipo = false, responsables = [] }: {
+  equipo?: boolean;
+  responsables?: {id:number;nombre:string}[];
   margen:number | null;
   servicios: ServicioCotizable[];
   plantillas?: Plantilla[];
@@ -67,6 +71,12 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
   const [cliente, cambiarCliente] = useState(version?.cliente ?? "");
   const [telefono, cambiarTelefono] = useState(version?.telefono ?? "");
   const [fechaEvento, cambiarFechaEvento] = useState(version?.fechaEvento ?? "");
+  const [montajeEvento, cambiarMontaje] = useState(version?.montajeEvento ?? "");
+  const [desmontajeEvento, cambiarDesmontaje] = useState(version?.desmontajeEvento ?? "");
+  const [extrasCosto, cambiarExtrasCosto] = useState(() => leerPresupuesto(version?.presupuestoInterno)?.extras ?? extrasVacios);
+  const [costosEditados, cambiarCostos] = useState<Record<number,EdicionCosto>>(() => Object.fromEntries(
+    (leerPresupuesto(version?.presupuestoInterno)?.ediciones ?? []).map((e,i)=>[i,e]),
+  ));
   const [lugar, cambiarLugar] = useState(version?.lugar ?? "");
   const [vigencia, cambiarVigencia] = useState(version?.vigencia ?? vigenciaInicial ?? "");
   const [descuento, cambiarDescuento] = useState(String(version?.descuento ?? 0));
@@ -78,10 +88,16 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
   }, "");
   const [avisoPlantilla, mostrarAvisoPlantilla] = useState("");
   const [panel, mostrarPanel] = useState(false);
+  const dialogo = useRef<HTMLDialogElement>(null);
+  const tituloPanel = useRef<HTMLHeadingElement>(null);
+  const quienAbrio = useRef<HTMLElement | null>(null);
+  const listaPanel = useRef<HTMLUListElement>(null);
+  const [quitada, cambiarQuitada] = useState<{ linea: LineaFormulario; indice: number; abierta: boolean } | null>(null);
+  const [avisoAgregados, mostrarAvisoAgregados] = useState("");
   const [abiertas, cambiarAbiertas] = useState<number[]>([]);
   const [listo, activarGuardado] = useState(false);
   const claveBorrador = prefijoBorrador + usuarioId + ":" + (version?.id ?? "nueva") + ":" + (version?.revision ?? 0);
-  const datosLocales = { lineas, paso, cliente, telefono, fechaEvento, lugar, vigencia, descuento, anticipo };
+  const datosLocales = { lineas, paso, cliente, telefono, fechaEvento, lugar, vigencia, descuento, anticipo, montajeEvento, desmontajeEvento, extrasCosto, costosEditados };
   const contenido = JSON.stringify(datosLocales);
   const inicial = useRef(contenido);
   const [oferta, ofrecer] = useState<{ fecha: string; datos: typeof datosLocales } | null>(null);
@@ -105,16 +121,79 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
   }, [claveBorrador, contenido, listo, pendiente]);
 
   useEffect(() => {
-    if (!panel) return;
-    const previo = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const cerrar = (evento: KeyboardEvent) => { if (evento.key === "Escape") mostrarPanel(false); };
-    window.addEventListener("keydown", cerrar);
+    const modal = dialogo.current;
+    if (!panel || !modal) return;
+
+    const cuerpo = document.body;
+    const raiz = document.documentElement;
+    const y = window.scrollY;
+    const x = window.scrollX;
+    const previo = { position: cuerpo.style.position, top: cuerpo.style.top, width: cuerpo.style.width, overflow: cuerpo.style.overflow };
+    const previoRaiz = raiz.style.overflow;
+    const destino = quienAbrio.current;
+    Object.assign(cuerpo.style, { position: "fixed", top: `-${y}px`, width: "100%", overflow: "hidden" });
+    raiz.style.overflow = "hidden";
+    modal.showModal();
+    tituloPanel.current?.focus({ preventScroll: true });
+
+    const zona = window.visualViewport;
+    let fotograma = 0;
+    function ajustar() {
+      if (!zona) return;
+      const fondo = Math.max(0, window.innerHeight - zona.height - zona.offsetTop);
+      modal?.style.setProperty("--agregados-fondo", `${fondo}px`);
+      modal?.style.setProperty("--agregados-alto", `${zona.height}px`);
+      window.cancelAnimationFrame(fotograma);
+      fotograma = window.requestAnimationFrame(() => {
+        const enfocado = document.activeElement;
+        const lista = listaPanel.current;
+        if (!lista || !(enfocado instanceof HTMLElement) || !lista.contains(enfocado)) return;
+        const limites = lista.getBoundingClientRect();
+        const campo = enfocado.getBoundingClientRect();
+        if (campo.bottom > limites.bottom - 8) lista.scrollTop += campo.bottom - limites.bottom + 8;
+        else if (campo.top < limites.top + 8) lista.scrollTop -= limites.top - campo.top + 8;
+      });
+    }
+    ajustar();
+    zona?.addEventListener("resize", ajustar);
+    zona?.addEventListener("scroll", ajustar);
+    modal.addEventListener("focusin", ajustar);
     return () => {
-      window.removeEventListener("keydown", cerrar);
-      document.body.style.overflow = previo;
+      window.cancelAnimationFrame(fotograma);
+      zona?.removeEventListener("resize", ajustar);
+      zona?.removeEventListener("scroll", ajustar);
+      modal.removeEventListener("focusin", ajustar);
+      if (modal.open) modal.close();
+      Object.assign(cuerpo.style, previo);
+      raiz.style.overflow = previoRaiz;
+      window.scrollTo(x, y);
+      if (destino?.isConnected) destino.focus({ preventScroll: true });
     };
   }, [panel]);
+
+  function abrirPanel() {
+    if (panel) return;
+    quienAbrio.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    mostrarPanel(true);
+  }
+
+  function quitarLinea(linea: LineaFormulario, indice: number) {
+    cambiarQuitada({ linea, indice, abierta: abiertas.includes(linea.clave) });
+    cambiarLineas((actuales) => actuales.filter((item) => item.clave !== linea.clave));
+    cambiarAbiertas((actuales) => actuales.filter((clave) => clave !== linea.clave));
+    mostrarAvisoAgregados(`${linea.descripcion || "Línea libre"} eliminada de la cotización.`);
+    requestAnimationFrame(() => document.getElementById("deshacer-quitada")?.focus({ preventScroll: true }));
+  }
+
+  function deshacerQuitar() {
+    if (!quitada || lineas.length >= 50) return;
+    const { linea, indice, abierta } = quitada;
+    cambiarLineas((actuales) => [...actuales.slice(0, indice), linea, ...actuales.slice(indice)]);
+    if (abierta) cambiarAbiertas((actuales) => [...actuales, linea.clave]);
+    cambiarQuitada(null);
+    mostrarAvisoAgregados("Línea restaurada.");
+    requestAnimationFrame(() => document.getElementById(`detalle-linea-${linea.clave}`)?.focus());
+  }
 
   function resolverBorrador(retomar: boolean) {
     if (!oferta) return;
@@ -123,7 +202,8 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
       cambiarLineas(datos.lineas);
       siguienteClave.current = Math.max(-1, ...datos.lineas.map((linea) => linea.clave)) + 1;
       cambiarCliente(datos.cliente); cambiarTelefono(datos.telefono);
-      cambiarFechaEvento(datos.fechaEvento); cambiarLugar(datos.lugar); cambiarVigencia(datos.vigencia);
+      cambiarFechaEvento(datos.fechaEvento); cambiarMontaje(datos.montajeEvento ?? ""); cambiarDesmontaje(datos.desmontajeEvento ?? "");
+      cambiarExtrasCosto(datos.extrasCosto ?? extrasVacios); cambiarCostos(datos.costosEditados ?? {}); cambiarLugar(datos.lugar); cambiarVigencia(datos.vigencia);
       cambiarDescuento(datos.descuento); cambiarAnticipo(datos.anticipo);
       cambiarPaso(datos.paso);
       marcarRetomado(true);
@@ -150,8 +230,12 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
 
   const cambios = cambiosCatalogo(oferta?.datos.lineas ?? lineas);
   const pendientes = lineas.filter((linea) => {
-    if (linea.precioCobrado === "") return true;
-    if (linea.servicioId === null) return ![linea.descripcion, linea.unidad, linea.incluye].every((valor) => valor.trim());
+    const cantidad = Number(linea.cantidad);
+    const precio = Number(linea.precioCobrado);
+    if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > MAX_CANTIDAD) return true;
+    if (!linea.precioCobrado || !Number.isInteger(precio) || precio < 0 || precio > MAX_PRECIO) return true;
+    if (!linea.incluye.trim()) return true;
+    if (linea.servicioId === null) return ![linea.descripcion, linea.unidad].every((valor) => valor.trim());
     return linea.precioBase === "";
   });
 
@@ -170,12 +254,24 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
     requestAnimationFrame(() => pasoActivo.current?.focus());
   }
 
+  function avanzar() {
+    if (pendientes.length) {
+      cambiarAbiertas(pendientes.map((linea) => linea.clave));
+      mostrarAvisoAgregados("Completa las líneas marcadas antes de continuar.");
+      abrirPanel();
+      requestAnimationFrame(() => document.getElementById(`detalle-linea-${pendientes[0].clave}`)?.focus());
+    } else if (lineas.length) {
+      mostrarPanel(false);
+      irAlPaso("cerrar");
+    }
+  }
+
   function agregar(servicio?: ServicioCotizable) {
     const clave = siguienteClave.current++;
     cambiarLineas((actuales) => actuales.length >= 50 ? actuales : [...actuales, prepararLinea(clave, servicio)]);
     if (!servicio || servicio.precioBase === null) {
       cambiarAbiertas((actuales) => [...actuales, clave]);
-      mostrarPanel(true);
+      abrirPanel();
     }
   }
 
@@ -200,7 +296,7 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
     const sinPrecio = nuevas.filter((linea) => !linea.precioCobrado);
     if (sinPrecio.length) {
       cambiarAbiertas((actuales) => [...actuales, ...sinPrecio.map((linea) => linea.clave)]);
-      mostrarPanel(true);
+      abrirPanel();
     }
   }
 
@@ -208,23 +304,29 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
     cambiarLineas((actuales) => actuales.map((linea) => linea.clave === clave ? { ...linea, ...cambios } : linea));
   }
 
+  const costeo = lineas.map(l=>costosEditados[l.clave] ?? costoDesdeCatalogo(servicios.find(s=>s.id===l.servicioId)));
+  const presupuesto = estimarPresupuesto(lineas.map((l,i)=>({
+    clave:l.servicioId ? "s"+l.servicioId : "l"+i, nombre:l.descripcion, cantidad:Number(l.cantidad),
+    precio:Number(l.precioCobrado), costo:costeo[i],
+  })),extrasCosto,Number(descuento),margen??20);
+  function editarCosto(clave:number,campo:keyof EdicionCosto,valor:string) {
+    const destino = lineas.find(l=>l.clave===clave);
+    cambiarCostos(prev=>({...prev,...Object.fromEntries(lineas.flatMap((l,i)=>
+      l.clave===clave || (campo!=="unidad" && campo!=="responsable" && destino?.servicioId && l.servicioId===destino.servicioId)
+        ? [[l.clave,{...costeo[i],[campo]:valor}]] : []))}));
+  }
   const analisis = evaluar(lineas, servicios, totales.total);
   const objetivo = margen && !analisis.faltan ? ventaObjetivo(analisis.costo,margen) : null;
   return (
     <form className={paso === "armar" ? "space-y-4 pb-28" : "space-y-4"} onSubmit={(evento) => {
       evento.preventDefault();
       if (paso === "armar") {
-        if (pendientes.length) {
-          cambiarAbiertas(pendientes.map((linea) => linea.clave));
-          mostrarPanel(true);
-        } else if (lineas.length) {
-          mostrarPanel(false);
-          irAlPaso("cerrar");
-        }
+        avanzar();
         return;
       }
       const boton = (evento.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
       const datos = new FormData(evento.currentTarget);
+      if (equipo) datos.set("costeo",JSON.stringify({ediciones:costeo,extras:extrasCosto}));
       datos.set("operacion", boton?.value ?? "guardar");
       datos.set("lineas", JSON.stringify(lineas));
       datos.set("descuento", descuento);
@@ -264,7 +366,7 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
       </ol>
 
       {paso === "armar" ? <>
-        <div>
+        <div aria-hidden={panel || undefined}>
           <section className="panel min-w-0 space-y-4">
             <h2 ref={pasoActivo} tabIndex={-1} className="subtitulo">Servicios del catálogo</h2>
             <label>Buscar servicio<input type="search" placeholder="Nombre o categoría" value={busqueda} onChange={(e) => buscar(e.target.value)} /></label>
@@ -297,6 +399,7 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
                   className="flex min-h-20 w-full items-center justify-between gap-2 rounded-2xl border border-contorno bg-papel p-3 text-left hover:border-musgo hover:bg-menta disabled:opacity-50">
                   <span className="grid min-w-0 gap-1">
                     <span className="break-words font-semibold">{servicio.nombre}</span>
+                    {servicio.incluye && <span className="break-words text-sm text-piedra">{servicio.incluye}</span>}
                     <span className="font-medium text-terracota tabular-nums">{servicio.precioBase === null ? "Precio por acordar" : cop(servicio.precioBase) + " / " + servicio.unidad}</span>
 
                   </span>
@@ -306,33 +409,48 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
             </ul>
           </section>
         </div>
-        {panel && <section id="agregados" className="fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 mx-auto flex max-h-[70dvh] max-w-xl flex-col rounded-t-2xl border border-contorno bg-papel px-3 pt-2" aria-label="Agregados a la cotización">
-            <div className="flex shrink-0 items-center justify-between">
-              <h2 className="subtitulo">Agregados</h2>
-              <button type="button" className="secundario min-w-12" onClick={() => mostrarPanel(false)} aria-label="Cerrar agregados">×</button>
+        {panel && <dialog ref={dialogo} id="agregados" className="agregados-dialog" aria-modal="true" aria-label="Agregados a la cotización"
+          onCancel={(evento) => { evento.preventDefault(); mostrarPanel(false); }}
+          onClick={(evento) => {
+            if (evento.target !== evento.currentTarget) return;
+            const rect = evento.currentTarget.getBoundingClientRect();
+            if (evento.clientY < rect.top || evento.clientX < rect.left || evento.clientX > rect.right) mostrarPanel(false);
+          }}>
+          <header className="flex shrink-0 items-center justify-between gap-2 border-b border-contorno px-4 py-2">
+            <h2 ref={tituloPanel} id="titulo-agregados" tabIndex={-1} className="subtitulo">Agregados ({lineas.length})</h2>
+            <button type="button" className="secundario min-w-12" aria-label="Cerrar agregados" onClick={() => mostrarPanel(false)}>Cerrar</button>
+          </header>
+          {lineas.length === 0 && <p className="px-4 py-3 text-piedra">Cierra este panel y toca un servicio para agregarlo.</p>}
+          <ul ref={listaPanel} className="agregados-lista min-h-0 overflow-y-auto overscroll-contain divide-y divide-contorno px-4">
+            {lineas.map((linea, indice) => (
+              <li key={linea.clave} id={`linea-${linea.clave}`} className="min-w-0">
+                <EditorLinea linea={linea} indice={indice} incompleta={pendientes.includes(linea)}
+                  pedirBase={linea.servicioId !== null && !linea.id && servicios.some((servicio) => servicio.id === linea.servicioId && servicio.precioBase === null)}
+                  abierto={abiertas.includes(linea.clave)}
+                  alternar={() => cambiarAbiertas((actuales) => actuales.includes(linea.clave) ? actuales.filter((clave) => clave !== linea.clave) : [...actuales, linea.clave])}
+                  editar={(cambios) => editar(linea.clave, cambios)}
+                  quitar={() => quitarLinea(linea, indice)} />
+              </li>
+            ))}
+          </ul>
+          <footer className="agregados-pie space-y-2 border-t border-contorno bg-crema px-4 pt-2">
+            {(avisoAgregados || quitada) && <div className="flex items-center justify-between gap-2">
+              <p role="status" className="text-sm text-piedra">{avisoAgregados}</p>
+              {quitada && <button type="button" id="deshacer-quitada" className="enlace min-h-12 shrink-0" disabled={lineas.length >= 50} onClick={deshacerQuitar}>Deshacer</button>}
+            </div>}
+            <div className="flex items-center justify-between gap-2">
+              <output aria-label="Total de agregados" className="min-w-0 break-words tabular-nums"><span className="block text-sm text-piedra">Total</span><strong>{cop(totales.total)}</strong></output>
+              <button type="button" className="boton shrink-0" disabled={!lineas.length} onClick={avanzar}>Siguiente</button>
             </div>
-            <p className="sr-only" role="status">{lineas.length} {lineas.length === 1 ? "línea agregada" : "líneas agregadas"}</p>
-            {lineas.length === 0 && <p className="mt-3 text-piedra">Toca un servicio para agregarlo.</p>}
-            <ul className="min-h-0 overflow-y-auto overscroll-contain divide-y divide-contorno">
-              {lineas.map((linea, indice) => (
-                <li key={linea.clave} id={`linea-${linea.clave}`} className="min-w-0">
-                  <EditorLinea linea={linea} indice={indice}
-                    pedirBase={linea.servicioId !== null && !linea.id && servicios.some((servicio) => servicio.id === linea.servicioId && servicio.precioBase === null)}
-                    abierto={abiertas.includes(linea.clave)}
-                    alternar={() => cambiarAbiertas((actuales) => actuales.includes(linea.clave) ? actuales.filter((clave) => clave !== linea.clave) : [...actuales, linea.clave])}
-                    editar={(cambios) => editar(linea.clave, cambios)}
-                    quitar={() => cambiarLineas((actuales) => actuales.filter((item) => item.clave !== linea.clave))} />
-                </li>
-              ))}
-            </ul>
-          </section>}
-        <div className="barra-cotizacion fixed inset-x-0 bottom-0 z-40 border-t border-contorno bg-crema pt-2">
+          </footer>
+        </dialog>}
+        <div aria-hidden={panel || undefined} className="barra-cotizacion fixed inset-x-0 bottom-0 z-40 border-t border-contorno bg-crema pt-2">
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-1.5 px-2 sm:gap-3 sm:px-8">
             <div className="min-w-0">
               <p className="text-piedra">Total</p>
-              <output className="block text-base font-semibold leading-tight tabular-nums whitespace-nowrap sm:precio" aria-label="Total de la cotización">{cop(totales.total)}</output>
+              <output className="block text-base font-semibold leading-tight tabular-nums wrap-anywhere sm:precio" aria-label="Total de la cotización">{cop(totales.total)}</output>
             </div>
-            <button type="button" className="secundario shrink-0 px-2!" aria-expanded={panel} onClick={() => mostrarPanel(!panel)}>Agregados ({lineas.length})</button>
+            <button type="button" className="secundario shrink-0 px-2!" aria-expanded={panel} aria-haspopup="dialog" aria-controls={panel ? "agregados" : undefined} onClick={abrirPanel}>Agregados ({lineas.length})</button>
             <button type="submit" className="boton shrink-0 px-3!" disabled={!lineas.length}>Siguiente </button>
           </div>
         </div>
@@ -346,12 +464,18 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
           <div className="grid gap-3 lg:grid-cols-2">
             <label>Nombre del cliente<input name="cliente" required maxLength={100} value={cliente} onChange={(e) => cambiarCliente(e.target.value)} /></label>
             <label>Teléfono colombiano<input name="telefono" type="tel" placeholder="300 123 4567" required maxLength={40} value={telefono} onChange={(e) => cambiarTelefono(e.target.value)} /></label>
-            <label>Fecha y hora del evento (opcional)<input name="fechaEvento" type="datetime-local" value={fechaEvento} onChange={(e) => cambiarFechaEvento(e.target.value)} /></label>
+            <label>{equipo ? "Fecha y hora del evento" : "Fecha y hora del evento (opcional)"}<input name="fechaEvento" type="datetime-local" aria-describedby={!fechaEvento ? "estado-fecha-evento" : undefined} value={fechaEvento} onChange={(e) => cambiarFechaEvento(e.target.value)} />
+              {!fechaEvento && <span id="estado-fecha-evento" className="block text-sm font-normal text-piedra">Fecha por definir</span>}
+            </label>
           </div>
           <p className="text-piedra">{vigencia === vigenciaInicial ? "Válida 7 días" : vigencia ? `Válida hasta el ${fechaColombia(vigencia)}` : "Vigencia pendiente"}</p>
+          {equipo && <label>Lugar del evento<input name="lugar" maxLength={200} value={lugar} onChange={e=>cambiarLugar(e.target.value)}/></label>}
           <details>
             <summary className="enlace flex min-h-12 items-center">Más datos</summary>
-            <label>Lugar del evento (opcional)<input name="lugar" maxLength={200} value={lugar} onChange={(e) => cambiarLugar(e.target.value)} /></label>
+            {equipo ? <>
+              <label>Montaje (si se sabe)<input name="montajeEvento" type="datetime-local" value={montajeEvento} onChange={e=>cambiarMontaje(e.target.value)}/></label>
+              <label>Desmontaje (si se sabe)<input name="desmontajeEvento" type="datetime-local" value={desmontajeEvento} onChange={e=>cambiarDesmontaje(e.target.value)}/></label>
+            </> : <label>Lugar del evento (opcional)<input name="lugar" maxLength={200} value={lugar} onChange={(e) => cambiarLugar(e.target.value)} /></label>}
             <label>Válida hasta<input name="vigencia" type="date" value={vigencia} onChange={(e) => cambiarVigencia(e.target.value)} /></label>
           </details>
           <div className="grid gap-3 border-t border-contorno pt-4 lg:grid-cols-2">
@@ -374,7 +498,8 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
             <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-contorno pt-3"><dt className="font-semibold">Total</dt><dd className="precio">{cop(totales.total)}</dd></div>
             <div className="flex justify-between gap-2"><dt>Saldo previsto</dt><dd>{cop(totales.saldo)}</dd></div>
           </dl>
-          <details>
+          {equipo ? <PresupuestoEditor filas={lineas.map((l,i)=>({clave:l.clave,nombre:l.descripcion,costo:costeo[i]}))}
+            extras={extrasCosto} responsables={responsables} setExtra={cambiarExtrasCosto} cambiar={editarCosto} estimado={presupuesto}/> : <details>
             <summary className="flex min-h-12 items-center font-semibold text-musgo">
               {analisis.utilidad <= 0 ? "⚠ Revisar precio" : analisis.faltan ? "⚠ Costos incompletos" : objetivo && objetivo>totales.total ? "⚠ Revisar margen" : "Ver margen privado"} ▾
             </summary>
@@ -385,7 +510,7 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
             {objetivo !== null && <p>Venta para un margen del {margen} % · {cop(objetivo)}</p>}
             {objetivo !== null && objetivo>totales.total && <p>Faltan {cop(objetivo-totales.total)} para tu meta.</p>}
             <p>Incluye materiales, transporte y gastos proporcionales en el costo unitario. El anticipo no aumenta la ganancia.</p>
-          </details>
+          </details>}
           {error && <p role="alert" className="error">{error}</p>}
           <div className="grid gap-2">
             <button className="boton" disabled={pendiente} value="emitir">{pendiente ? "Guardando…" : "Emitir y generar PDF"}</button>

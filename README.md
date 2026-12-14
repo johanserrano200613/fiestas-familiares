@@ -237,3 +237,30 @@ Instala `deploy/Caddyfile` en `/etc/caddy/Caddyfile` y cambia `fiestas.example.c
 | Artefactos de GitHub Actions | Retención de 7 días. Revisa el almacenamiento si aumentan el tamaño del paquete o la frecuencia de los builds. |
 
 El procedimiento requiere crear la VM, el bucket y el registro DNS en tu cuenta. Verifica los costos publicados y el consumo de la cuenta de facturación antes de usarlo con datos reales.
+
+## Flujo nuevo para Serrano’s (rama de revisión)
+
+En una **copia de prueba**, habilita `FIESTAS_MODO=equipo` y `FIESTAS_FLUJO_EVENTOS=1`.
+Sin ese indicador, se conserva la coordinación anterior; Happy Day sigue en
+modo individual. Respaldar los datos antes de cualquier migración de producción.
+
+En el cierre de una cotización de Serrano’s, abre **Costos privados**. Usa 0
+solo si un rubro no aplica. El costo de montaje se cuenta una vez por servicio.
+En servicios repetidos se deben usar los mismos parámetros de montaje.
+Carga costos reales de mano de obra y equipos antes de publicar el catálogo;
+los precios de demostración no son precios del negocio. El objetivo inicial es
+20 % sobre lo cobrado después del descuento; `FIESTAS_MARGEN` lo cambia.
+El costo presupuestado incluye un colchón, pero eso no crea una deuda.
+
+Al aceptar, abre la ficha privada **Plata de esta fiesta**. Agrega costos
+acordados por persona; luego registra pagos parciales sobre cada costo y los
+cobros del cliente. El anticipo histórico se muestra aparte, sin duplicarlo.
+El cierre requiere conciliar cobros y pagos, y confirmar los costos reales.
+Puede incluir uso de equipo propio como costo sin pago. Registra los turnos
+por horario y usa el mismo nombre para la misma persona en distintas fiestas.
+**Cobrar por WhatsApp** prepara el texto para el cliente, no envía ni cobra
+dinero por su cuenta. No se usan correos para los avisos de equipo.
+
+```bash
+node --import tsx scripts/prueba-finanzas.ts
+```

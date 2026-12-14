@@ -65,3 +65,24 @@
   .etiqueta { @apply inline-flex w-fit items-center rounded-full px-3 py-1.5 text-base font-medium; }
   .barra-cotizacion { padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }
 }
+
+/* El diálogo llega al borde inferior visible, incluso al abrir el teclado. */
+.agregados-dialog {
+  position: fixed;
+  inset: auto 0 var(--agregados-fondo, 0px);
+  width: min(100%, 36rem);
+  max-width: none;
+  max-height: min(46rem, calc(var(--agregados-alto, 100dvh) - 0.75rem));
+  margin: 0 auto;
+  overflow: hidden;
+  color: var(--color-tinta);
+  background: var(--color-papel);
+  border: 1px solid var(--color-contorno);
+  border-bottom: 0;
+  border-radius: 1.25rem 1.25rem 0 0;
+}
+
+.agregados-dialog[open] { display: flex; flex-direction: column; }
+.agregados-dialog::backdrop { background: rgb(9 14 11 / 58%); }
+.agregados-lista { scrollbar-gutter: stable; scroll-padding-block: 0.75rem; }
+.agregados-pie { flex: none; padding-bottom: max(0.5rem, env(safe-area-inset-bottom)); }
