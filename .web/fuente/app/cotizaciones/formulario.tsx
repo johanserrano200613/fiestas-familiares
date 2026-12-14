@@ -409,9 +409,10 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
           </details>
           {error && <p role="alert" className="error">{error}</p>}
           <div className="grid gap-2">
-            <button className="boton" disabled={pendiente} value="whatsapp">{pendiente ? "Preparando…" : "Enviar por WhatsApp"}</button>
+            {usuarioId===2&&lineas.some(l=>l.ejemplo)&&<p className="aviso">Solo borrador. En Catálogo actualiza los precios y desmarca «Precio de ejemplo».</p>}
+            <button className="boton" disabled={pendiente||usuarioId===2&&lineas.some(l=>l.ejemplo)} value="whatsapp">{pendiente ? "Preparando…" : "Enviar por WhatsApp"}</button>
             <details><summary className="secundario">Más opciones</summary>
-            <button className="secundario" disabled={pendiente} value="emitir">Emitir sin enviar</button>
+            <button className="secundario" disabled={pendiente||usuarioId===2&&lineas.some(l=>l.ejemplo)} value="emitir">Emitir sin enviar</button>
             <button className="secundario" disabled={pendiente} value="guardar">Guardar borrador</button></details>
           </div>
         </section>

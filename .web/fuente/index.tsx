@@ -1,3 +1,4 @@
+import {Conexiones} from "./conexiones"
 import {Hoy} from "./hoy"
 import {Copia} from "./copia"
 import {Cobrar,Movimientos} from "./cobros"
@@ -110,7 +111,7 @@ function Negocio(){
  <FormularioCotizacion key={version?.id||"nueva"} version={version} revisionNegocio={e.revision} usuarioId={equipo?2:1} servicios={servicios} plantillas={e.plantillas} margen={e.marca.margen} vigenciaInicial={vigencia}/></>}
  {pantalla==="Catálogo"&&<Catalogo e={e} accion={accion}/>}
  {pantalla==="Equipo"&&<Personal e={e} accion={accion}/>}
- {pantalla==="Mi negocio"&&<><Copia/><Marca e={e} accion={accion}/><Acceso accion={accion}/></>}
+ {pantalla==="Mi negocio"&&<>{equipo&&<Conexiones e={e} accion={accion}/>}<Copia/><Marca e={e} accion={accion}/><Acceso accion={accion}/></>}
  {pantalla==="Cobrar"&&<Cobrar e={e} abrir={abrir}/>}
  {pantalla==="Seguimiento"&&<>
  <p>Enviadas sin respuesta · {pendientes.length}</p>

@@ -16,6 +16,7 @@ export function Turnos({e,r,enviar}){
   const texto="Hola, "+persona.nombre+". Tienes una tarea para el "+fechaColombia(r.inicio||r.fecha)+". Revisa tu buzón privado y acepta o rechaza el encargo."
   return <article key={p.id} className="panel pila">
    <strong>{persona.nombre} · {p.respuesta}</strong>
+   {r.avisar&&<p>WhatsApp · {p.avisos?.at(-1)?.estado==="incierto"?"Verificar chat antes de reenviar":p.avisos?.at(-1)?.estado||(!persona.permiso?"Sin autorización":p.respuesta!=="Pendiente"?"Resuelta":r.limite<Date.now()?"Plazo vencido":"En espera del computador")}</p>}
    {p.respuesta==="Pendiente"&&(persona.celular?<a className="secundario" href={"https://wa.me/"+persona.celular+"?text="+encodeURIComponent(texto)}>Recordar por WhatsApp</a>:<p>Agrega su celular en Equipo para recordarle por WhatsApp.</p>)}
    {r.confirmada&&<details><summary>{p.acordado?"Por pagar "+cop(p.acordado-pagado(p)):"Registrar pago individual"}</summary>
     <p>Pagado {cop(pagado(p))}</p>

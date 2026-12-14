@@ -64,8 +64,9 @@ export function Personal({e,accion}){
  <p>Cada persona necesita su enlace privado una sola vez. Las tareas aparecen en su buzón.</p>
  <p role="status">{aviso}</p>
  {e.personal.map(p=><article key={p.id} className="panel pila"><strong>{p.nombre}</strong>
- <form onSubmit={ev=>{ev.preventDefault();accion({tipo:"celular",id:p.id,celular:celular(ev.currentTarget)})}}>
+ <form onSubmit={ev=>{ev.preventDefault();accion({tipo:"celular",id:p.id,celular:celular(ev.currentTarget),permiso:!!datos(ev.currentTarget).permiso})}}>
  <label>WhatsApp<input name="celular" type="tel" defaultValue={p.celular}/></label>
+ <label><input type="checkbox" name="permiso" defaultChecked={p.permiso}/> Esta persona autorizó avisos automáticos a este número</label>
  <button className="enlace">Guardar celular</button></form>
  <button className="boton" onClick={async()=>{const url=location.origin+"/tareas#"+p.clave;try{await navigator.clipboard.writeText(url);decir("Enlace copiado para "+p.nombre)}catch{prompt("Copia este enlace privado",url)}}}>Copiar enlace privado</button>
  <button className="secundario" onClick={()=>confirm("¿Invalidar el enlace anterior?")&&accion({tipo:"rotar",id:p.id})}>Renovar enlace</button></article>)}</section>
@@ -76,7 +77,7 @@ export function Coordinacion({e,m,d,accion}){
  if(!m.fechaEvento)return <p className="aviso">Crea una versión con fecha para reservar.</p>
  if(!r)return <form className="pila" onSubmit={ev=>{
   ev.preventDefault();const f=new FormData(ev.currentTarget)
-  enviar("solicitar",{inicio:f.get("inicio"),fin:f.get("fin"),traslado:Number(f.get("traslado")),asignados:d.lineas.map((l,i)=>f.getAll("p"+i).map(Number))})
+  enviar("solicitar",{avisar:f.has("avisar"),inicio:f.get("inicio"),fin:f.get("fin"),traslado:Number(f.get("traslado")),asignados:d.lineas.map((l,i)=>f.getAll("p"+i).map(Number))})
  }}>
  <details><summary>Horario de trabajo</summary>
  <p>Sin horario, el personal y los equipos quedan ocupados todo el día.</p>
@@ -89,6 +90,7 @@ export function Coordinacion({e,m,d,accion}){
   return <div key={i}><b>{l.descripcion} · {s?.personas??1} personas</b>
   {Array.from({length:s?.personas??1},(_,j)=><select aria-label={l.descripcion+" "+(j+1)} key={j} name={"p"+i} defaultValue={s?.responsables?.[j]||""}><option value="">Seleccionar</option>{e.personal.map(p=><option key={p.id} value={p.id}>{p.nombre}</option>)}</select>)}</div>
  })}</details>
+ {e.puente&&<label><input name="avisar" type="checkbox"/> Avisar también por WhatsApp a quienes lo autorizaron y recordar si no responden</label>}
  <button className="boton">Confirmar cotización</button><p>Envía las tareas al buzón del equipo. La fecha sigue pendiente.</p></form>
  return <div className="pila"><strong>{fechaColombia(r.fecha)} · {r.confirmada?"Confirmada":"Pendiente"}</strong>
  <Turnos e={e} r={r} enviar={enviar}/>
