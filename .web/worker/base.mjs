@@ -1,3 +1,4 @@
+import {colision,instante,pagado} from "../fuente/operacion.mjs"
 import {saldo} from "../fuente/saldos.ts"
 import {catalogoHappy} from "./semilla.js"
 const headers={"Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex, nofollow","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY"}
@@ -64,7 +65,15 @@ async function guardar(db,id,e,archivo){
  const rev=e.revision++
  const estado=JSON.stringify(e)
  exigir(new TextEncoder().encode(estado).length<1700000,"Capacidad del negocio agotada. Contacta con administración.")
- const operaciones=[]
+ // Conservar la última revisión diaria durante 30 días sin duplicar PDF inmutables.
+ const fecha=new Date(Date.now()-5*3600000)
+ const prefijo="historial:"+id+":"
+ const clave=prefijo+fecha.toISOString().slice(0,10)
+ const corte=prefijo+new Date(fecha.getTime()-29*dia).toISOString().slice(0,10)
+ const operaciones=[
+  db.prepare("INSERT OR REPLACE INTO negocios SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM negocios WHERE id=? AND revision=?)").bind(clave,e.revision,estado,id,rev),
+  db.prepare("DELETE FROM negocios WHERE id LIKE ? AND id<?").bind(prefijo+"%",corte)
+ ]
  if(archivo)operaciones.push(db.prepare("INSERT INTO versiones SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM negocios WHERE id=? AND revision=?)").bind(...archivo,id,rev))
  operaciones.push(db.prepare("UPDATE negocios SET revision=revision+1,estado=? WHERE id=? AND revision=?").bind(estado,id,rev))
  const resultados=await db.batch(operaciones)
@@ -73,9 +82,14 @@ async function guardar(db,id,e,archivo){
 }
 
 function sinCruces(e,r){
- const choque=e.reservas.find(x=>x.fecha.slice(0,10)===r.fecha.slice(0,10)&&x.confirmada&&x.codigo!==r.codigo&&
- (x.personas.some(p=>r.personas.some(q=>q.id===p.id))||x.equipos.some(k=>r.equipos.includes(k))))
- exigir(!choque,"Ya existe una reserva de personal o equipo ese día.")
+ const choque=e.reservas.find(x=>x.codigo!==r.codigo&&!x.personas.some(p=>p.respuesta==="Rechazada")&&colision(x,r))
+ exigir(!choque,"Cruce de personal o equipo con la cotización n.º "+choque?.grupo+". Revisa la agenda.")
+}
+function validarHorario(r){
+ const fechaValida=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)&&Number.isFinite(instante(v))&&new Date(instante(v)-18000000).toISOString().slice(0,16)===v
+ exigir(entero(r.traslado,1440),"Revisa el traslado.")
+ if(!r.inicio&&!r.fin&&!r.traslado)return
+ exigir(fechaValida(r.inicio)&&fechaValida(r.fin)&&r.inicio<=r.fecha&&r.fin>r.fecha,"Indica montaje antes del evento y final después del evento.")
 }
 async function emitir(db,id,e,d,origin){
  const equipo=id==="tia"
@@ -134,7 +148,12 @@ async function accion(db,id,e,d,origin){
   e.marca=a
  }else if(tipo==="personal"&&tia){
   exigir(texto(d.nombre,60)&&!e.personal.some(p=>p.nombre.toLowerCase()===d.nombre.toLowerCase()),"Nombre vacío o repetido.")
-  e.personal.push({id:nuevo(),nombre:d.nombre,clave:azar()})
+  exigir(!d.celular||/^573\d{9}$/.test(d.celular),"Revisa el WhatsApp colombiano.")
+  e.personal.push({id:nuevo(),nombre:d.nombre,celular:d.celular||"",clave:azar()})
+ }else if(tipo==="celular"&&tia){
+  const p=e.personal.find(p=>p.id===d.id)
+  exigir(p&&(!d.celular||/^573\d{9}$/.test(d.celular)),"Revisa el celular.")
+  p.celular=d.celular||""
  }else if(tipo==="rotar"&&tia){
   e.personal.find(p=>p.id===d.id).clave=azar()
  }else if(tipo==="servicio"){
@@ -202,9 +221,20 @@ async function accion(db,id,e,d,origin){
        asignados.set(persona,tareas)
       }
      })
-     const r={codigo:m.codigo,grupo:m.grupo,fecha:m.fechaEvento,lugar:datos.lugar,limite:Math.min(nuevo()+dia,Date.parse(m.fechaEvento+"-05:00")),equipos:[...equipos],personas:[...asignados].map(([id,tareas])=>({id,tareas,respuesta:"Pendiente",tarea:azar()}))}
+     const r={inicio:d.inicio||"",fin:d.fin||"",traslado:d.traslado??0,codigo:m.codigo,grupo:m.grupo,fecha:m.fechaEvento,lugar:datos.lugar,limite:Math.min(nuevo()+dia,Date.parse(m.fechaEvento+"-05:00")),equipos:[...equipos],personas:[...asignados].map(([id,tareas])=>({id,tareas,respuesta:"Pendiente",tarea:azar()}))}
+     validarHorario(r)
+     if(r.inicio)r.limite=Math.min(r.limite,instante(r.inicio))
      sinCruces(e,r)
      e.reservas.push(r)
+    }else if(tipo==="pagoEquipo"&&reserva?.confirmada){
+     const p=reserva.personas.find(p=>p.id===d.personaId)
+     exigir(p&&entero(d.monto)&&d.monto>0&&texto(d.registra,80)&&["Efectivo","Transferencia","Otro"].includes(d.metodo),"Revisa el pago y quién lo entrega.")
+     exigir(entero(d.acordado)&&d.acordado>0&&(!p.acordado||p.acordado===d.acordado),"Revisa el valor acordado.")
+     const neto=pagado(p)+(d.reversa?-d.monto:d.monto)
+     exigir(neto>=0&&neto<=d.acordado,"El movimiento supera el pago o lo acordado.")
+     p.acordado=d.acordado
+     p.pagos??=[]
+     p.pagos.push({id:azar(),fecha:nuevo(),monto:d.monto,metodo:d.metodo,registra:d.registra.trim(),reversa:!!d.reversa})
     }else if(tipo==="retirar"&&reserva&&!reserva.confirmada)e.reservas=e.reservas.filter(x=>x!==reserva)
     else if(tipo==="confirmar"&&reserva&&!reserva.confirmada){
      exigir(Date.parse(reserva.fecha+"-05:00")>nuevo()&&reserva.personas.every(p=>p.respuesta==="Aceptada"),"Faltan respuestas del equipo o la fecha ya pasó.")
@@ -232,7 +262,7 @@ function archivoPDF(bytes,huella,interno=false){
  return hash(bytes).then(h=>h!==huella?json({},503):new Response(bytes,{headers:{...headers,"Content-Type":"application/pdf","Content-Disposition":(interno?"attachment":"inline")+'; filename="cotizacion.pdf"'}}))
 }
 function buzon(e,p){
- return {nombre:p.nombre,tareas:e.reservas.flatMap(r=>r.personas.filter(x=>x.id===p.id).map(x=>({...x,fecha:r.fecha,lugar:r.lugar,limite:r.limite,confirmada:r.confirmada})))}
+ return {nombre:p.nombre,tareas:e.reservas.flatMap(r=>r.personas.filter(x=>x.id===p.id).map(x=>({id:x.id,tarea:x.tarea,tareas:x.tareas,respuesta:x.respuesta,inicio:r.inicio,fin:r.fin,fecha:r.fecha,lugar:r.lugar,limite:r.limite,confirmada:r.confirmada})))}
 }
 async function manejar(request,env){
  const {pathname,origin,searchParams}=new URL(request.url)
@@ -308,6 +338,17 @@ async function manejar(request,env){
   const e=await leer(db,id)
   if(e.acceso?e.acceso!==huella:llaves[huella]!==id)return json({error:"Abre el enlace privado de tu negocio."},403)
   const codigo=pathname.split("/")[3]
+  if(codigo==="historial"&&!post){
+   const fecha=searchParams.get("fecha")
+   exigir(/^\d{4}-\d{2}-\d{2}$/.test(fecha))
+   const row=await db.prepare("SELECT estado FROM negocios WHERE id=?").bind("historial:"+id+":"+fecha).first()
+   if(!row)return json({error:"No se guardaron cambios ese día."},404)
+   const anterior=JSON.parse(row.estado)
+   // Al recuperar un día anterior conservar los accesos vigentes.
+   anterior.acceso=e.acceso
+   for(const p of anterior.personal)p.clave=e.personal.find(x=>x.id===p.id)?.clave||azar()
+   return json(anterior)
+  }
   if(codigo&&!post){
    const m=e.lista.find(x=>x.codigo===codigo)
    if(!m)return json({},404)
