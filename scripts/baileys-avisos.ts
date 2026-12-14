@@ -27,7 +27,7 @@ export async function enviarTextoPiloto(
   return referencia;
 }
 
-export async function conectarBaileys(mostrarQR?:(qr:string)=>void) {
+export async function conectarBaileys(mostrarQR?:(qr:string)=>void, porCodigo=false) {
   const ruta=process.env.FIESTAS_BAILEYS_SESION?.trim()??"";
   const numero=telefono.exec(process.env.FIESTAS_BAILEYS_NUMERO?.trim()??"")?.[1];
   if (!isAbsolute(ruta) || !numero) throw new EstadoBaileys("Configura el número secundario y la ruta privada de su sesión.");
@@ -69,10 +69,17 @@ export async function conectarBaileys(mostrarQR?:(qr:string)=>void) {
     sock.ev.on("creds.update",()=>{
       guardado=guardado.then(()=>auth.saveCreds()).catch(()=>{ falloGuardado=true; });
     });
+    let pedido=false;
     let abierta=false;
     const abiertaAhora = new Promise<void>((resolve,reject)=>{
       sock.ev.on("connection.update",({connection,qr,lastDisconnect})=>{
-        if (qr && mostrarQR) mostrarQR(qr);
+        if (qr && mostrarQR && porCodigo) {
+          // Los QR se renuevan. Pedir un único código por intento.
+          if (!pedido) {
+            pedido=true;
+            void sock.requestPairingCode(numero).then(mostrarQR).catch(()=>reject(new EstadoBaileys("WhatsApp no entregó un código. Revisa el número o usa QR.")));
+          }
+        } else if (qr && mostrarQR) mostrarQR(qr);
         else if (qr && !mostrarQR) reject(new EstadoBaileys("La sesión secundaria necesita vincularse de nuevo."));
         if (connection==="open") { abierta=true; resolve(); }
         if (connection==="close") {
