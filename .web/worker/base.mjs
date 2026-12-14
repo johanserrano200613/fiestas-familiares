@@ -1,4 +1,3 @@
-import {conversar,diario,informar,alerta} from "./asistente.mjs"
 import {calendario,proximo} from "./enlaces.mjs"
 import {colision,instante,pagado} from "../fuente/operacion.mjs"
 import {saldo} from "../fuente/saldos.ts"
@@ -137,7 +136,7 @@ async function emitir(db,id,e,d,origin){
 }
 // La aceptación se conserva incluso si hace falta corregir la asignación.
 async function repartir(db,e,m){
- if(!e.duena||!e.puente||m.ejemplo||e.reservas.some(r=>r.codigo===m.codigo))return
+ if(!(e.reparto??!!e.duena)||!e.puente||m.ejemplo||e.reservas.some(r=>r.codigo===m.codigo))return
  try{
   const row=await db.prepare("SELECT datos FROM versiones WHERE codigo=? AND negocio=?").bind(m.codigo,"tia").first()
   const asignados=JSON.parse(row.datos).lineas.map(l=>{
@@ -160,14 +159,13 @@ async function accion(db,id,e,d,origin,interna=false){
  const m=e.lista.find(x=>x.codigo===d.codigo&&!x.archivado)
  const reserva=e.reservas.find(x=>x.codigo===d.codigo)
  const nuevo=()=>Date.now()
- if(tipo==="asistente"&&tia){
-  exigir(e.puente||!d.huella,"Configura la clave del computador primero.")
-  exigir(!d.huella||/^[a-f0-9]{64}$/.test(d.huella))
-  e.duena=null;e.pendienteChat=null;e.alertasChat=[];e.vinculo=d.huella?{huella:d.huella,hasta:Date.now()+600000}:null
+ if(tipo==="reparto"&&tia){
+  exigir(e.puente&&typeof d.activo==="boolean")
+  e.reparto=d.activo
  }else if(tipo==="conexion"&&tia){
   exigir(["agenda","puente"].includes(d.servicio)&&(!d.clave||/^[a-f0-9]{64}$/.test(d.clave)))
   e[d.servicio]=d.clave||null
-  if(d.servicio==="puente"){e.duena=null;e.vinculo=null;e.pendienteChat=null;e.alertasChat=[]}
+  if(d.servicio==="puente"){e.reparto=false;e.duena=null;e.vinculo=null;e.pendienteChat=null;e.alertasChat=[]}
  }else if(tipo==="renovar"){exigir(/^[a-f0-9]{64}$/.test(d.huella));e.acceso=d.huella}
  else if(tipo==="marca"){
   const a=d.marca
@@ -177,13 +175,11 @@ async function accion(db,id,e,d,origin,interna=false){
   e.marca=a
  }else if(tipo==="personal"&&tia){
   exigir(texto(d.nombre,60)&&!e.personal.some(p=>p.nombre.toLowerCase()===d.nombre.toLowerCase()),"Nombre vacío o repetido.")
-  exigir(!d.celular||d.celular!==e.duena,"Usa otro número para el trabajador.")
   exigir(!d.celular||/^573\d{9}$/.test(d.celular),"Revisa el WhatsApp colombiano.")
   e.personal.push({id:nuevo(),nombre:d.nombre,celular:d.celular||"",clave:azar()})
  }else if(tipo==="celular"&&tia){
   const p=e.personal.find(p=>p.id===d.id)
   exigir(p&&(!d.celular||/^573\d{9}$/.test(d.celular)),"Revisa el celular.")
-  exigir(!d.celular||d.celular!==e.duena,"Usa otro número para el trabajador.")
   p.celular=d.celular||""
   p.permiso=!!p.celular&&d.permiso===true
   exigir(!p.permiso||!e.personal.some(q=>q!==p&&q.permiso&&q.celular===p.celular),"El número ya está asignado a otra persona.")
@@ -230,6 +226,7 @@ async function accion(db,id,e,d,origin,interna=false){
     if(!m.aceptada){
      m.aceptada=nuevo()
      e.historial.push({grupo:m.grupo,version:m.version,fecha:m.aceptada,por:id})
+     if(tia)await repartir(db,e,m)
     }
    }else if(tia&&m.aceptada){
     if(tipo==="solicitar"&&!reserva){
@@ -354,7 +351,6 @@ async function manejar(request,env){
     e.historial.push({grupo,version,fecha:m.aceptada,por:"Cliente mediante enlace"})
     if(row.negocio==="tia"){
      await repartir(db,e,m)
-     informar(e,"El cliente aceptó #"+m.grupo+" v"+m.version+". "+(m.revisionEquipo||"Tareas asignadas. La fecha está pendiente."))
     }
     // Nunca exponer la respuesta privada de guardar en el enlace del cliente.
     await guardar(db,row.negocio,e)
@@ -364,61 +360,46 @@ async function manejar(request,env){
   }
   const token=request.headers.get("authorization")?.replace(/^Bearer /,"")||""
   if(pathname==="/api/tareas"&&/^[a-f0-9]{32}$/.test(token)){
-   const e=await leer(db,"tia"),p=e.personal.find(x=>x.clave===token)
+   const e=await leer(db,"tia")
+   // El enlace del aviso solo da acceso a una tarea del destinatario original.
+   const unica=e.reservas.flatMap(r=>r.personas).find(x=>x.enlaceAviso===token)
+   const p=unica?e.personal.find(v=>v.id===unica.id&&v.permiso&&v.celular===unica.destinoAviso):e.personal.find(v=>v.clave===token)
    if(!p)return json({},403)
    if(post){
     const d=await request.json()
+    exigir(!unica||unica.tarea===d.tarea,"Encargo incorrecto.")
     const tarea=e.reservas.flatMap(r=>r.personas).find(x=>x.tarea===d.tarea&&x.id===p.id&&x.respuesta==="Pendiente")
     exigir(tarea&&["Aceptada","Rechazada"].includes(d.respuesta),"Esta tarea ya cambió.")
     tarea.respuesta=d.respuesta
     tarea.respondida=Date.now()
-    const reserva=e.reservas.find(r=>r.personas.includes(tarea))
-    if(tarea.respuesta==="Rechazada")informar(e,"#"+reserva.grupo+" · "+p.nombre+" rechazó su tarea.")
-    else if(reserva.personas.every(x=>x.respuesta==="Aceptada"))informar(e,"#"+reserva.grupo+" · Equipo listo. Revisa el anticipo.")
     await guardar(db,"tia",e)
    }
-   return json(buzon(e,p))
+   const vista=buzon(e,p)
+   if(unica)vista.tareas=vista.tareas.filter(t=>t.tarea===unica.tarea)
+   return json(vista)
   }
   if(pathname==="/api/puente"&&post){
    const e=await leer(db,"tia")
    if(!e.puente||e.puente!==await hash(token))return json({},403)
    const d=await request.json()
-   if(d.tipo==="mensaje"){
-    exigir(/^573\d{9}$/.test(d.numero)&&texto(d.id,160)&&texto(d.texto,500))
-    const antes=JSON.stringify(e)
-    const respuesta=await conversar(e,d,{ahora:Date.now(),hash,azar,repartir:m=>repartir(db,e,m),
-     ejecutar:a=>accion(db,"tia",e,{...a,revision:e.revision},origin,true)})
-    if(antes!==JSON.stringify(e))await guardar(db,"tia",e)
-    return json({respuesta:respuesta.slice(0,3900)})
-   }
-   if(d.tipo==="consultar")return json({pendiente:!!(alerta(e,Date.now())||diario(e,Date.now())||proximo(e,Date.now()))})
+   // Compatibilidad con teléfonos que todavía ejecutan el servicio anterior.
+   if(d.tipo==="mensaje")return json({respuesta:""})
+   if(d.tipo==="consultar")return json({pendiente:!!(proximo(e,Date.now()))})
    if(d.tipo==="tomar"){
-    const urgente=alerta(e,Date.now())
-    if(urgente){
-     urgente.lote=azar()
-     urgente.estado="incierto"
-     await guardar(db,"tia",e)
-     return json({lote:urgente.lote,numero:e.duena,texto:urgente.texto})
-    }
-    const avisoDia=diario(e,Date.now())
-    if(avisoDia){
-     e.ultimoResumen=avisoDia.fecha
-     e.resumenDia={lote:azar(),estado:"incierto",fecha:Date.now()}
-     await guardar(db,"tia",e)
-     return json({lote:e.resumenDia.lote,numero:avisoDia.numero,texto:avisoDia.texto})
-    }
     const paso=proximo(e,Date.now())
     if(!paso)return json({pendiente:false})
     // Reservar antes de entregar el mensaje. Un fallo ambiguo exige revisión manual.
     const lote=azar()
+    paso.p.enlaceAviso=azar()
+    paso.p.destinoAviso=paso.numero
     paso.p.avisos??=[]
     paso.p.avisos.push({lote,estado:"incierto",fecha:Date.now()})
     await guardar(db,"tia",e)
-    return json({lote,numero:paso.numero,texto:paso.texto})
+    return json({lote,numero:paso.numero,texto:paso.texto+origin+"/tareas#"+paso.p.enlaceAviso})
    }
    if(d.tipo==="resultado"){
     exigir(typeof d.lote==="string"&&/^[a-f0-9]{32}$/.test(d.lote))
-    const aviso=e.resumenDia?.lote===d.lote?e.resumenDia:e.alertasChat?.find(x=>x.lote===d.lote)??e.reservas.flatMap(r=>r.personas.flatMap(p=>p.avisos||[])).find(a=>a.lote===d.lote)
+    const aviso=e.reservas.flatMap(r=>r.personas.flatMap(p=>p.avisos||[])).find(a=>a.lote===d.lote)
     exigir(aviso&&aviso.estado==="incierto"&&["enviado","fallido"].includes(d.estado))
     aviso.estado=d.estado
     await guardar(db,"tia",e)
