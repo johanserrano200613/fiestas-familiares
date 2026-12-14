@@ -1,3 +1,4 @@
+import {Turnos} from "./equipo"
 import {useState} from "react"
 import {equipo} from "./api"
 import {cop,fechaColombia} from "./lib/formato"
@@ -52,13 +53,20 @@ export function Marca({e,accion}){
  {e.marca[k]&&<label><input type="checkbox" name={"quitar"+k}/> Quitar {k}</label>}</div>)}
  <p>El sello y la firma quedarán visibles en el PDF que compartas.</p><button className="boton">Guardar configuración</button><p role="status">{error}</p></form>
 }
+function celular(f){
+ const numero=String(datos(f).celular||"").replace(/[ +()-]/g,"")
+ return numero.length===10?"57"+numero:numero
+}
 export function Personal({e,accion}){
  const [aviso,decir]=useState("")
- return <section className="pila"><form className="panel pila" onSubmit={async ev=>{ev.preventDefault();const f=ev.currentTarget;if(await accion({tipo:"personal",nombre:datos(f).nombre.trim()}))f.reset()}}>
- <label>Responsable<input name="nombre" required maxLength={60}/></label><button className="boton">Agregar responsable</button></form>
+ return <section className="pila"><form className="panel pila" onSubmit={async ev=>{ev.preventDefault();const f=ev.currentTarget;if(await accion({tipo:"personal",nombre:datos(f).nombre.trim(),celular:celular(f)}))f.reset()}}>
+ <label>Responsable<input name="nombre" required maxLength={60}/></label><label>WhatsApp (opcional)<input name="celular" type="tel" placeholder="300 123 4567"/></label><button className="boton">Agregar responsable</button></form>
  <p>Cada persona necesita su enlace privado una sola vez. Las tareas aparecen en su buzón.</p>
  <p role="status">{aviso}</p>
  {e.personal.map(p=><article key={p.id} className="panel pila"><strong>{p.nombre}</strong>
+ <form onSubmit={ev=>{ev.preventDefault();accion({tipo:"celular",id:p.id,celular:celular(ev.currentTarget)})}}>
+ <label>WhatsApp<input name="celular" type="tel" defaultValue={p.celular}/></label>
+ <button className="enlace">Guardar celular</button></form>
  <button className="boton" onClick={async()=>{const url=location.origin+"/tareas#"+p.clave;try{await navigator.clipboard.writeText(url);decir("Enlace copiado para "+p.nombre)}catch{prompt("Copia este enlace privado",url)}}}>Copiar enlace privado</button>
  <button className="secundario" onClick={()=>confirm("¿Invalidar el enlace anterior?")&&accion({tipo:"rotar",id:p.id})}>Renovar enlace</button></article>)}</section>
 }
@@ -68,8 +76,13 @@ export function Coordinacion({e,m,d,accion}){
  if(!m.fechaEvento)return <p className="aviso">Crea una versión con fecha para reservar.</p>
  if(!r)return <form className="pila" onSubmit={ev=>{
   ev.preventDefault();const f=new FormData(ev.currentTarget)
-  enviar("solicitar",{asignados:d.lineas.map((l,i)=>f.getAll("p"+i).map(Number))})
+  enviar("solicitar",{inicio:f.get("inicio"),fin:f.get("fin"),traslado:Number(f.get("traslado")),asignados:d.lineas.map((l,i)=>f.getAll("p"+i).map(Number))})
  }}>
+ <details><summary>Horario de trabajo</summary>
+ <p>Sin horario, el personal y los equipos quedan ocupados todo el día.</p>
+ <label>Inicio del montaje<input type="datetime-local" name="inicio" max={m.fechaEvento}/></label>
+ <label>Fin del desmontaje<input type="datetime-local" name="fin" min={m.fechaEvento}/></label>
+ <label>Traslado por trayecto (minutos)<input type="number" name="traslado" min="0" max="1440" defaultValue="0"/></label></details>
  <details><summary>Revisar personal</summary>
  {d.lineas.map((l,i)=>{
   const s=e.catalogo.find(x=>x.id===l.servicioId)
@@ -78,7 +91,7 @@ export function Coordinacion({e,m,d,accion}){
  })}</details>
  <button className="boton">Confirmar cotización</button><p>Envía las tareas al buzón del equipo. La fecha sigue pendiente.</p></form>
  return <div className="pila"><strong>{fechaColombia(r.fecha)} · {r.confirmada?"Confirmada":"Pendiente"}</strong>
- {r.personas.map(p=><p key={p.id}>{e.personal.find(x=>x.id===p.id)?.nombre} · {p.respuesta}</p>)}
+ <Turnos e={e} r={r} enviar={enviar}/>
  {r.confirmada?<p>{r.anticipo.excepcion?"Autorizó "+r.anticipo.excepcion:"Recibido "+cop(r.anticipo.monto)}</p>:<>
  {r.personas.every(p=>p.respuesta==="Aceptada")&&<form className="pila" onSubmit={ev=>{
   ev.preventDefault();const f=datos(ev.currentTarget);enviar("confirmar",{monto:Number(f.monto),persona:f.persona,metodo:f.metodo,excepcion:!!f.excepcion,autoriza:f.autoriza})
