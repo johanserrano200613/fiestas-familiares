@@ -64,14 +64,22 @@ if(modo==="vincular"){
  setInterval(respaldoDiario,900000)
  if(numero)for(;;){
   try{
+   if(!conectado?.activa()){
+    await conectado?.cerrar().catch(()=>{})
+    const sesion=await conectar()
+    conectado=sesion
+    sesion.escuchar(async(numero,id,texto)=>{
+     const resultado=await puente({tipo:"mensaje",numero,id,texto})
+     if(resultado.respuesta)await sesion.enviar(numero,resultado.respuesta)
+    })
+   }
    if((await puente({tipo:"consultar"})).pendiente){
-    conectado??=await conectar()
     const aviso=await puente({tipo:"tomar"})
     if(aviso.lote){
      await conectado.enviar(aviso.numero,aviso.texto)
      await puente({tipo:"resultado",lote:aviso.lote,estado:"enviado"})
     }
-   }else if(conectado){await conectado.cerrar();conectado=null}
+   }
   }catch{
    console.error("Revisa conexión y estado de envío en la web. No se repite un envío incierto.")
    await conectado?.cerrar().catch(()=>{});conectado=null

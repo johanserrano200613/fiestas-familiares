@@ -24,7 +24,7 @@ export function proximo(e,ahora){
    const aviso=p.avisos?.at(-1)
    if(aviso&&(aviso.estado!=="enviado"||p.avisos.length>=2||ahora-aviso.fecha<3600000||r.limite-ahora>7200000))continue
    const fecha=(r.inicio||r.fecha).replace("T"," ")
-   return {p,numero:contacto.celular,texto:"Serrano’s · "+(aviso?"Recordatorio":"Nueva tarea")+" para el "+fecha+" (Colombia). Abre tu buzón privado para aceptar o rechazar. Para dejar de recibir avisos, contacta a coordinación."}
+   return {p,numero:contacto.celular,texto:"Serrano’s · "+(aviso?"Recordatorio":"Nueva tarea")+" para el "+fecha+" (Colombia).\n"+p.tareas.join("\n").slice(0,1200)+"\nResponde ACEPTO "+p.tarea.slice(0,8)+" o RECHAZO "+p.tarea.slice(0,8)+". Para dejar de recibir avisos escribe BAJA."}
   }
  }
 }

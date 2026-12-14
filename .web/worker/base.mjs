@@ -1,3 +1,4 @@
+import {conversar,diario,informar,alerta} from "./asistente.mjs"
 import {calendario,proximo} from "./enlaces.mjs"
 import {colision,instante,pagado} from "../fuente/operacion.mjs"
 import {saldo} from "../fuente/saldos.ts"
@@ -134,16 +135,39 @@ async function emitir(db,id,e,d,origin){
  }
  return guardar(db,id,e,[codigo,id,qr,JSON.stringify(datos),pdf,pdf?await hash(pdf):null,interno,interno?await hash(interno):null])
 }
-async function accion(db,id,e,d,origin){
+// La aceptación se conserva incluso si hace falta corregir la asignación.
+async function repartir(db,e,m){
+ if(!e.duena||!e.puente||m.ejemplo||e.reservas.some(r=>r.codigo===m.codigo))return
+ try{
+  const row=await db.prepare("SELECT datos FROM versiones WHERE codigo=? AND negocio=?").bind(m.codigo,"tia").first()
+  const asignados=JSON.parse(row.datos).lineas.map(l=>{
+   const s=e.catalogo.find(x=>x.id===l.servicioId&&x.activo)
+   exigir(s&&!s.ejemplo&&s.personas!==null,"Revisa el catálogo o asigna manualmente la línea libre.")
+   const ids=s.personas===0?[]:s.responsables
+   exigir(ids?.length===s.personas&&ids.every(id=>e.personal.some(p=>p.id===id&&p.permiso&&p.celular)),"Revisa responsables, celulares y permisos.")
+   return ids
+  })
+  await accion(db,"tia",e,{tipo:"solicitar",revision:e.revision,codigo:m.codigo,asignados,avisar:true},"",true)
+ }catch(err){
+  if(err.name!=="Validacion")throw err
+  m.revisionEquipo=err.message
+ }
+}
+async function accion(db,id,e,d,origin,interna=false){
  exigir(d.revision===e.revision,"Cambios en otro dispositivo. Recarga la página.")
  const tipo=d.tipo, tia=id==="tia"
  if(tipo==="emitir")return emitir(db,id,e,d,origin)
  const m=e.lista.find(x=>x.codigo===d.codigo&&!x.archivado)
  const reserva=e.reservas.find(x=>x.codigo===d.codigo)
  const nuevo=()=>Date.now()
- if(tipo==="conexion"&&tia){
+ if(tipo==="asistente"&&tia){
+  exigir(e.puente||!d.huella,"Configura la clave del computador primero.")
+  exigir(!d.huella||/^[a-f0-9]{64}$/.test(d.huella))
+  e.duena=null;e.pendienteChat=null;e.alertasChat=[];e.vinculo=d.huella?{huella:d.huella,hasta:Date.now()+600000}:null
+ }else if(tipo==="conexion"&&tia){
   exigir(["agenda","puente"].includes(d.servicio)&&(!d.clave||/^[a-f0-9]{64}$/.test(d.clave)))
   e[d.servicio]=d.clave||null
+  if(d.servicio==="puente"){e.duena=null;e.vinculo=null;e.pendienteChat=null;e.alertasChat=[]}
  }else if(tipo==="renovar"){exigir(/^[a-f0-9]{64}$/.test(d.huella));e.acceso=d.huella}
  else if(tipo==="marca"){
   const a=d.marca
@@ -153,13 +177,16 @@ async function accion(db,id,e,d,origin){
   e.marca=a
  }else if(tipo==="personal"&&tia){
   exigir(texto(d.nombre,60)&&!e.personal.some(p=>p.nombre.toLowerCase()===d.nombre.toLowerCase()),"Nombre vacío o repetido.")
+  exigir(!d.celular||d.celular!==e.duena,"Usa otro número para el trabajador.")
   exigir(!d.celular||/^573\d{9}$/.test(d.celular),"Revisa el WhatsApp colombiano.")
   e.personal.push({id:nuevo(),nombre:d.nombre,celular:d.celular||"",clave:azar()})
  }else if(tipo==="celular"&&tia){
   const p=e.personal.find(p=>p.id===d.id)
   exigir(p&&(!d.celular||/^573\d{9}$/.test(d.celular)),"Revisa el celular.")
+  exigir(!d.celular||d.celular!==e.duena,"Usa otro número para el trabajador.")
   p.celular=d.celular||""
   p.permiso=!!p.celular&&d.permiso===true
+  exigir(!p.permiso||!e.personal.some(q=>q!==p&&q.permiso&&q.celular===p.celular),"El número ya está asignado a otra persona.")
  }else if(tipo==="rotar"&&tia){
   e.personal.find(p=>p.id===d.id).clave=azar()
  }else if(tipo==="servicio"){
@@ -231,6 +258,7 @@ async function accion(db,id,e,d,origin){
      validarHorario(r)
      if(r.inicio)r.limite=Math.min(r.limite,instante(r.inicio))
      sinCruces(e,r)
+     delete m.revisionEquipo
      e.reservas.push(r)
     }else if(tipo==="pagoEquipo"&&reserva?.confirmada){
      const p=reserva.personas.find(p=>p.id===d.personaId)
@@ -253,7 +281,7 @@ async function accion(db,id,e,d,origin){
    }else exigir(false)
   }
  }
- return guardar(db,id,e)
+ if(!interna)return guardar(db,id,e)
 }
 function archivoPDF(bytes,huella,interno=false){
  // D1 devuelve los BLOB como listas de octetos. SQLite local entrega Uint8Array.
@@ -324,6 +352,10 @@ async function manejar(request,env){
     m.aceptada=Date.now()
     m.enviada ||= m.aceptada
     e.historial.push({grupo,version,fecha:m.aceptada,por:"Cliente mediante enlace"})
+    if(row.negocio==="tia"){
+     await repartir(db,e,m)
+     informar(e,"El cliente aceptó #"+m.grupo+" v"+m.version+". "+(m.revisionEquipo||"Tareas asignadas. La fecha está pendiente."))
+    }
     // Nunca exponer la respuesta privada de guardar en el enlace del cliente.
     await guardar(db,row.negocio,e)
     return json({ok:true})
@@ -340,6 +372,9 @@ async function manejar(request,env){
     exigir(tarea&&["Aceptada","Rechazada"].includes(d.respuesta),"Esta tarea ya cambió.")
     tarea.respuesta=d.respuesta
     tarea.respondida=Date.now()
+    const reserva=e.reservas.find(r=>r.personas.includes(tarea))
+    if(tarea.respuesta==="Rechazada")informar(e,"#"+reserva.grupo+" · "+p.nombre+" rechazó su tarea.")
+    else if(reserva.personas.every(x=>x.respuesta==="Aceptada"))informar(e,"#"+reserva.grupo+" · Equipo listo. Revisa el anticipo.")
     await guardar(db,"tia",e)
    }
    return json(buzon(e,p))
@@ -348,8 +383,30 @@ async function manejar(request,env){
    const e=await leer(db,"tia")
    if(!e.puente||e.puente!==await hash(token))return json({},403)
    const d=await request.json()
-   if(d.tipo==="consultar")return json({pendiente:!!proximo(e,Date.now())})
+   if(d.tipo==="mensaje"){
+    exigir(/^573\d{9}$/.test(d.numero)&&texto(d.id,160)&&texto(d.texto,500))
+    const antes=JSON.stringify(e)
+    const respuesta=await conversar(e,d,{ahora:Date.now(),hash,azar,repartir:m=>repartir(db,e,m),
+     ejecutar:a=>accion(db,"tia",e,{...a,revision:e.revision},origin,true)})
+    if(antes!==JSON.stringify(e))await guardar(db,"tia",e)
+    return json({respuesta:respuesta.slice(0,3900)})
+   }
+   if(d.tipo==="consultar")return json({pendiente:!!(alerta(e,Date.now())||diario(e,Date.now())||proximo(e,Date.now()))})
    if(d.tipo==="tomar"){
+    const urgente=alerta(e,Date.now())
+    if(urgente){
+     urgente.lote=azar()
+     urgente.estado="incierto"
+     await guardar(db,"tia",e)
+     return json({lote:urgente.lote,numero:e.duena,texto:urgente.texto})
+    }
+    const avisoDia=diario(e,Date.now())
+    if(avisoDia){
+     e.ultimoResumen=avisoDia.fecha
+     e.resumenDia={lote:azar(),estado:"incierto",fecha:Date.now()}
+     await guardar(db,"tia",e)
+     return json({lote:e.resumenDia.lote,numero:avisoDia.numero,texto:avisoDia.texto})
+    }
     const paso=proximo(e,Date.now())
     if(!paso)return json({pendiente:false})
     // Reservar antes de entregar el mensaje. Un fallo ambiguo exige revisión manual.
@@ -360,7 +417,8 @@ async function manejar(request,env){
     return json({lote,numero:paso.numero,texto:paso.texto})
    }
    if(d.tipo==="resultado"){
-    const aviso=e.reservas.flatMap(r=>r.personas.flatMap(p=>p.avisos||[])).find(a=>a.lote===d.lote)
+    exigir(typeof d.lote==="string"&&/^[a-f0-9]{32}$/.test(d.lote))
+    const aviso=e.resumenDia?.lote===d.lote?e.resumenDia:e.alertasChat?.find(x=>x.lote===d.lote)??e.reservas.flatMap(r=>r.personas.flatMap(p=>p.avisos||[])).find(a=>a.lote===d.lote)
     exigir(aviso&&aviso.estado==="incierto"&&["enviado","fallido"].includes(d.estado))
     aviso.estado=d.estado
     await guardar(db,"tia",e)

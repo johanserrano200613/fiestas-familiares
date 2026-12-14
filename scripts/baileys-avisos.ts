@@ -92,6 +92,25 @@ export async function conectarBaileys(mostrarQR?:(qr:string)=>void) {
     if (falloGuardado) throw new EstadoBaileys("No se pudo guardar la sesión secundaria.");
     return {
       cerrar,
+      activa:()=>abierta&&!falloGuardado,
+      escuchar(recibir:(numero:string,id:string,texto:string)=>Promise<void>){
+        let cola=Promise.resolve()
+        sock.ev.on("messages.upsert",({type,messages})=>{
+          if(type!=="notify"||!abierta)return
+          for(const m of messages){
+            const {remoteJid,remoteJidAlt,fromMe,id,participant}=m.key
+            if(!id||!remoteJid||fromMe||participant||m.message?.protocolMessage)continue
+            // Solo chats individuales, sin confiar en números escritos en el mensaje.
+            const origen=jidDecode(remoteJid)
+            const usuario=origen?.server==="lid"&&remoteJidAlt?jidDecode(remoteJidAlt):origen
+            if(usuario?.server!=="s.whatsapp.net"||!/^573\d{9}$/.test(usuario.user))continue
+            const texto=m.message?.conversation||m.message?.extendedTextMessage?.text
+            const ms=Number(m.messageTimestamp)*1000
+            if(!texto?.trim()||texto.length>500||!Number.isFinite(ms)||Math.abs(Date.now()-ms)>300000)continue
+            cola=cola.then(()=>recibir(usuario.user,id,texto)).catch(()=>console.error("No se pudo procesar el mensaje. Revisa el estado antes de repetir."))
+          }
+        })
+      },
       async enviar(destino:string,texto:string) {
         if (!abierta || falloGuardado) throw new EstadoBaileys("La línea secundaria no está conectada o no puede guardar su sesión.");
         return enviarTextoPiloto(async (jid,text)=>{
