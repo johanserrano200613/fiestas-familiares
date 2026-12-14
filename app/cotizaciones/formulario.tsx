@@ -497,7 +497,7 @@ export function FormularioCotizacion({ margen, servicios, plantillas = [], versi
             <summary className="enlace flex min-h-12 items-center">Más datos</summary>
             {equipo ? <>
               <label>Montaje (si se sabe)<input name="montajeEvento" type="datetime-local" value={montajeEvento} onChange={e=>cambiarMontaje(e.target.value)}/></label>
-              <label>Desmontaje (si se sabe)<input name="desmontajeEvento" type="datetime-local" value={desmontajeEvento} onChange={e=>cambiarDesmontaje(e.target.value)}/></label>
+              <label>Fin del desmontaje (si falta, la franja queda provisional)<input name="desmontajeEvento" type="datetime-local" value={desmontajeEvento} onChange={e=>cambiarDesmontaje(e.target.value)}/></label>
               <div className="grid gap-3 lg:grid-cols-2">
                 <label>Traslado antes (min)<input name="trasladoAntesMin" type="number" inputMode="numeric" min={0} max={720} step={1} required value={trasladoAntesMin} onChange={e=>cambiarTrasladoAntes(e.target.value)}/></label>
                 <label>Traslado después (min)<input name="trasladoDespuesMin" type="number" inputMode="numeric" min={0} max={720} step={1} required value={trasladoDespuesMin} onChange={e=>cambiarTrasladoDespues(e.target.value)}/></label>

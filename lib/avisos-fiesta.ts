@@ -14,8 +14,9 @@ export type PlanAvisos = {
   equipos: string[];
   trasladoAntesMin?: number;
   trasladoDespuesMin?: number;
+  duracionProvisionalMin?: number;
 };
-type CamposAgenda = Pick<PlanAvisos, "fechaEvento" | "montajeEvento" | "desmontajeEvento" | "lugar" | "anticipoPendiente" | "trasladoAntesMin" | "trasladoDespuesMin">;
+type CamposAgenda = Pick<PlanAvisos, "fechaEvento" | "montajeEvento" | "desmontajeEvento" | "lugar" | "anticipoPendiente" | "trasladoAntesMin" | "trasladoDespuesMin" | "duracionProvisionalMin">;
 export type MensajeOrden = {
   usuarioId: number;
   estado: "Nuevo encargo" | "Encargo actualizado" | "Encargo cancelado";
@@ -72,12 +73,14 @@ async function agenda(tx:Tx, cotizacionId:number, versionId:number, revision:num
     desmontajeEvento:plan.desmontajeEvento,lugar:plan.lugar,
     anticipoPendiente:plan.anticipoPendiente,cancelado,tentativa,
     trasladoAntesMin:plan.trasladoAntesMin??0,trasladoDespuesMin:plan.trasladoDespuesMin??0,
+    duracionProvisionalMin:duracionProvisional(plan) ?? undefined,
   });
 }
 
 function huboCambio(a: PlanAvisos, b: PlanAvisos) {
   return a.fechaEvento !== b.fechaEvento || a.lugar !== b.lugar ||
     a.montajeEvento !== b.montajeEvento || a.desmontajeEvento !== b.desmontajeEvento ||
+    duracionProvisional(a) !== duracionProvisional(b) ||
     (a.trasladoAntesMin??0) !== (b.trasladoAntesMin??0) || (a.trasladoDespuesMin??0) !== (b.trasladoDespuesMin??0);
 }
 
@@ -85,7 +88,8 @@ function prefijoAviso(plan: PlanAvisos) {
   const estado = plan.anticipoPendiente ? "Anticipo pendiente" : "Sin anticipo pendiente";
   const antes=plan.trasladoAntesMin??0, despues=plan.trasladoDespuesMin??0;
   const transportes=antes||despues ? ` Traslados: ${antes} min antes, ${despues} min después.` : "";
-  return `Montaje: ${horaTexto(plan.montajeEvento)}. Desmontaje: ${horaTexto(plan.desmontajeEvento)}.${transportes} ${estado}.`;
+  const fin=plan.desmontajeEvento ? horaTexto(plan.desmontajeEvento) : "por confirmar (franja provisional)";
+  return `Montaje: ${horaTexto(plan.montajeEvento)}. Desmontaje: ${fin}.${transportes} ${estado}.`;
 }
 
 async function ordenes(tx:Tx, cotizacionId:number, versionId:number, revision:number, plan:PlanAvisos, previo:PlanAvisos|null, cancelar=false) {
@@ -150,6 +154,7 @@ export async function leerPlanAceptacion(tx:Tx, id:number) {
     fechaEvento:v.fechaEvento!, montajeEvento:v.montajeEvento, desmontajeEvento:v.desmontajeEvento,
     lugar:v.lugar, anticipoPendiente:v.anticipo>0, responsables,
     trasladoAntesMin:v.trasladoAntesMin, trasladoDespuesMin:v.trasladoDespuesMin,
+    ...(v.desmontajeEvento ? {} : {duracionProvisionalMin:duracionValida(Number(process.env.FIESTAS_DURACION_PROVISIONAL_MIN))}),
     equipos:[...new Set(v.lineas.flatMap(l=>l.servicio?.equipo ? [l.servicio.equipo] : []))],
   };
   return { plan } as const;
@@ -183,10 +188,18 @@ function deltas(plan:CamposAgenda) {
   const valida=(v?:number)=>Number.isInteger(v) && v!>=0 && v!<=720 ? v! *60_000 : 0;
   return {antes:valida(plan.trasladoAntesMin),despues:valida(plan.trasladoDespuesMin)};
 }
+function duracionValida(v?:number) {
+  return Number.isInteger(v) && v!>=180 && v!<=1440 ? v! : 360;
+}
+
+export function duracionProvisional(plan:Pick<CamposAgenda,"desmontajeEvento"|"duracionProvisionalMin">) {
+  return plan.desmontajeEvento ? null : duracionValida(plan.duracionProvisionalMin);
+}
+
 export function intervaloOperativo(plan:CamposAgenda):Franja {
   const {antes,despues}=deltas(plan);
   const inicio=minutoCO(plan.montajeEvento??plan.fechaEvento).getTime();
-  const fin=plan.desmontajeEvento ? minutoCO(plan.desmontajeEvento).getTime() : minutoCO(plan.fechaEvento).getTime()+2*3600_000;
+  const fin=plan.desmontajeEvento ? minutoCO(plan.desmontajeEvento).getTime() : minutoCO(plan.fechaEvento).getTime()+duracionProvisional(plan)!*60_000;
   return {inicio:new Date(inicio-antes), fin:new Date(fin+despues)};
 }
 function solapa(a:Franja,b:Franja) { return a.inicio<b.fin && b.inicio<a.fin; }
@@ -209,7 +222,11 @@ export async function detectarCrucesOperativos(tx:Tx,cotizacionId:number,plan:Pl
       cotizacion:{versionAceptadaId:{not:null}}},
       select:{cotizacionId:true,personaClave:true,persona:true,inicio:true,fin:true}}),
     tx.eventoOperativo.findMany({where:{cancelado:null,cotizacionId:{not:cotizacionId},
-      OR:[{inicioOperativo:null},{finOperativo:null},{inicioOperativo:{lt:fin},finOperativo:{gt:inicio}}]}}),
+      OR:[{inicioOperativo:null},{finOperativo:null},{inicioOperativo:{lt:fin},finOperativo:{gt:inicio}},
+        // Planes antiguos sin duración guardada: su fin indexado pudo calcularse con 2 h.
+        {inicioOperativo:{lt:fin},AND:[
+          {plan:{contains:'"desmontajeEvento":null'}},{NOT:{plan:{contains:'"duracionProvisionalMin":'}}},
+        ]}]}}),
     tx.reserva.findMany({where:{confirmada:{not:null},dia:{gte:horaLocal(new Date(inicio.getTime()-86400_000)).slice(0,10),lte:diasFin},
       version:{cotizacionId:{not:cotizacionId}}},
       include:{version:{select:{cotizacionId:true,fechaEvento:true,montajeEvento:true,desmontajeEvento:true,lugar:true,trasladoAntesMin:true,trasladoDespuesMin:true}},

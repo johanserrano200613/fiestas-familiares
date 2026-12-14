@@ -67,10 +67,23 @@ en el namespace personalizado `fiestas_backup`, dimensión `negocio=tia` o
 - `BackupHealthy[5m]{negocio = "tia"}.min() < 1`: un heartbeat comprueba que se
   verificó una copia en las últimas 26 horas. Si no, reporta cero. Tras configurar
   la primera copia espera el primer dato válido antes de probar la alarma.
-- `BackupHealthy[5m]{negocio = "tia"}.groupBy(negocio).absent()`, con retraso
+- `BackupHealthy[5m]{negocio = "tia"}.groupBy(negocio).absent(72h)`, con retraso
   de disparo de 15 minutos: no llegaron heartbeats; OCI avisa aunque la VM o
   su red estén apagadas. Repite para hermana. Los heartbeats se publican cada
-  cinco minutos. El endpoint del script corresponde al dominio comercial OCI.
+  cinco minutos. Los 15 minutos son el retraso configurado (la ventana de
+  evaluación, la ingestión y la entrega pueden añadir tiempo).
+  `72h` es el período máximo que OCI permite seguir evaluando esa emisión
+  ausente; no es el retraso de disparo. Configura repetición cada 60 minutos.
+  Si llega un mensaje `RESET`, no lo tomes como recuperación: exige que vuelvan
+  a aparecer puntos `BackupHealthy = 1`. Ver
+  [comportamiento del período de ausencia](https://docs.oracle.com/en-us/iaas/Content/Monitoring/Concepts/monitoringoverview.htm#absence-alarm-example).
+  El endpoint del script corresponde al dominio comercial OCI.
+
+En la consola, elige **Monitoring → Alarm Definitions → Create Alarm →
+Switch to Advanced Mode**. Selecciona el compartimento de la métrica, pega
+la consulta, fija el retraso y la repetición, selecciona el tema en
+**Destinations** y guarda. Espera la suscripción activa y verifica que
+aparezca BackupHealthy para cada negocio antes de simular la ausencia.
 
 Dirige las tres alarmas al tema. Prueba una copia sana, un fallo controlado
 y detén temporalmente el timer de salud de la **instancia de prueba** para
@@ -100,3 +113,42 @@ Prueba reproducible (OCI totalmente simulado; `age` real; sin correo ni red):
 ```sh
 node scripts/prueba-respaldo-oci.mjs
 ```
+
+
+## Prueba de aceptación en un bucket real (pendiente de acceso)
+
+No hace falta aprovisionar ni medir la VM de producción para esta prueba. Se
+puede ejecutar desde una máquina aislada con OCI CLI y `age`, usando un
+compartimento de pruebas, un bucket Standard privado con sufijo `-tia` o
+`-hermana`, una credencial de escritura limitada a ese bucket y otra de lectura
+para restaurar. Usa una clave temporal y solo datos sintéticos; no uses bases,
+PDF, claves ni credenciales de producción. Confirma que el tema de prueba
+notifica solo a la persona que aceptó recibir las alertas.
+
+1. Carga en el entorno de prueba una fiesta con un abono del cliente, dos pagos
+   parciales a proveedores y una reversa. Registra saldos esperados y el
+   SHA-256 del PDF de ejemplo.
+2. Ejecuta la copia remota y comprueba bucket privado, existencia del objeto
+   cifrado, descarga y SHA-256. Comprueba el primer `BackupHealthy = 1` en
+   Metrics Explorer para habilitar la prueba de ausencia de esa serie.
+3. Restaura en un directorio nuevo con la credencial de solo lectura; compara
+   cobros, pagos, reversa, saldos y PDF con los valores de origen. Comprueba que
+   la identidad del otro negocio no pueda leer ese bucket.
+4. Detén el heartbeat durante la ventana de prueba, confirma el aviso real de
+   ausencia y vuelve a iniciarlo. Comprueba puntos `1` y la recuperación
+   antes de retirar reglas, alarmas y recursos de prueba por medio del
+   administrador.
+5. Guarda como evidencia: hora/duración, tamaño, SHA-256, resultado de restore
+   y de alertas. No guardes claves ni datos personales en el registro.
+
+**Estimación, no ejecución:** con acceso IAM, herramientas y suscripción
+confirmada, reserva 45–60 minutos incluyendo la espera de la alarma; el tiempo
+de recuperación de acceso no es estimable. Un objeto de hasta 10 MiB requiere
+hasta 10 MiB almacenados y ~20 MiB de descarga para verificar y restaurar, sin
+contar reintentos. La prueba puede costar USD 0 si queda dentro de la cuota
+disponible de la cuenta. Según [Oracle Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm),
+Always Free sin prueba activa incluye 20 GB combinados de Object Storage y
+50.000 solicitudes mensuales; Oracle publica 10 GB de Standard para cuentas
+pagas o con créditos de prueba, además de cuotas de Monitoring, Notifications
+y salida. Verifica plan, región, cuotas restantes y tarifas antes de crear
+recursos. No actives facturación ni hagas una prueba pagada sin autorización.

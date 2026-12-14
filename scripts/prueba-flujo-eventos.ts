@@ -52,13 +52,13 @@ async function main() {
       await app.getByText("Más datos",{exact:true}).tap();
       await app.getByLabel("Válida hasta").fill("2099-01-01");
       await app.getByLabel("Montaje (si se sabe)",{exact:true}).fill("2099-01-02T13:00");
-      await app.getByLabel("Desmontaje (si se sabe)",{exact:true}).fill("2099-01-03T02:00");
+      await expect(app.getByLabel(/Fin del desmontaje/)).toHaveValue("");
       await app.getByLabel("Anticipo solicitado (COP)").fill("800000");
       await app.getByRole("button",{name:"Emitir y generar PDF"}).tap();
       await app.waitForURL(/\/cotizaciones\/\d+$/);
       const v=await db.version.findFirstOrThrow();
       assert.equal(v.costoEstimado,1_800_000);
-      assert.equal(v.desmontajeEvento,"2099-01-03T02:00");
+      assert.equal(v.desmontajeEvento,null);
       const ruta="/c/"+v.codigoCliente;
       const cliente=await browser.newPage({baseURL:origen,viewport:{width:390,height:740},hasTouch:true,isMobile:true});
       await cliente.goto(ruta);
@@ -70,6 +70,7 @@ async function main() {
       assert.equal(await db.avisoFiesta.count({where:{tipo:"orden"}}),2);
       assert.equal(await db.avisoFiesta.count({where:{tipo:"calendario",estado:"pendiente"}}),1);
       await app.reload();
+      await expect(app.getByText("Franja provisional.",{exact:true})).toBeVisible();
       await expect(app.getByRole("heading",{name:"Plata de esta fiesta"})).toBeVisible();
       const ficha=app.getByRole("region",{name:"Control privado de la fiesta"});
       await ficha.getByText("Registrar cobro",{exact:true}).tap();

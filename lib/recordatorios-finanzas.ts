@@ -3,7 +3,7 @@ import { hoyColombia, resumirFiesta } from "./finanzas";
 import { calcularTotales, cop, fechaColombia } from "./formato";
 import { flujoEventos } from "./negocio";
 import { personalPendiente } from "./estado-fiesta";
-import { programarResumenPrivado } from "./avisos-fiesta";
+import { duracionProvisional, programarResumenPrivado } from "./avisos-fiesta";
 
 export async function prepararRecordatoriosFinancieros(ahora = new Date()) {
   if (!flujoEventos() || !process.env.FIESTAS_WHATSAPP_COORDINADORA) return 0;
@@ -41,6 +41,9 @@ export async function prepararRecordatoriosFinancieros(ahora = new Date()) {
     const venta=calcularTotales(v.lineas,v.descuento,v.anticipo).total;
     const f=resumirFiesta(venta,v.costoEstimado,c.cargos,c.movimientos,v.reserva?.recibido??0);
     const partes:string[]=[];
+    if(!canceladas.has(c.id) && v.fechaEvento && duracionProvisional(v)!==null) {
+      partes.push("Franja provisional: confirma el fin del desmontaje");
+    }
     if(cruces.has(c.id)) partes.push("Cruce por resolver: revisa personal o equipo antes de enviar el encargo");
     if(canceladas.has(c.id) && f.cobrado>0 && !await db.decisionFiesta.findUnique({
       where:{clave:`devolucion:${c.id}:${v.id}`},select:{id:true},

@@ -1,5 +1,5 @@
 import { db } from "../../lib/db";
-import { intervaloOperativo, type CruceOperativo } from "../../lib/avisos-fiesta";
+import { duracionProvisional, intervaloOperativo, type CruceOperativo } from "../../lib/avisos-fiesta";
 import { datosCoordinacion } from "../../lib/coordinacion-fichas";
 import { cop } from "../../lib/formato";
 import { DecisionForm } from "./decision-form";
@@ -17,6 +17,7 @@ export async function EstadoAvisos({cotizacionId,versionId}:{cotizacionId:number
   const {evento,plan,estado,personal,decisiones,cancelacion,devolucion,cobrado}=d;
   const formato = new Intl.DateTimeFormat("es-CO",{timeZone:"America/Bogota",dateStyle:"medium",timeStyle:"short"});
   const franja=intervaloOperativo(plan);
+  const duracion=duracionProvisional(plan);
   const cruces=JSON.parse(evento.crucesJson) as CruceOperativo[];
   const autorCruce=evento.resueltoPorId ? await db.usuario.findUnique({where:{id:evento.resueltoPorId},select:{nombre:true}}) : null;
   const avisos=await db.avisoFiesta.findMany({
@@ -29,6 +30,7 @@ export async function EstadoAvisos({cotizacionId,versionId}:{cotizacionId:number
   return <section className="panel space-y-2">
     <h2 className="subtitulo">Agenda y avisos</h2>
     <p className="font-semibold text-lg" role="status">{estado}</p>
+    {!evento.cancelado && duracion!==null && <p className="aviso"><strong>Franja provisional.</strong> Falta confirmar el fin del desmontaje. Se reservan {duracion} min desde el inicio del evento, más los traslados. Completa el desmontaje en una revisión de la cotización.</p>}
     <p>Franja reservada: {formato.format(franja.inicio)} a {formato.format(franja.fin)} · incluye traslado.</p>
     {evento.requiereRevision && !evento.cancelado && <>
       <ul>{cruces.map((c,i)=><li key={i}>Fiesta #{c.cotizacionId} · {c.tipo}: {c.recurso} · {c.desde.replace("T"," ")} a {c.hasta.replace("T"," ")}</li>)}</ul>

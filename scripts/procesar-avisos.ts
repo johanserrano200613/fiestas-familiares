@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { db } from "../lib/db";
 import { flujoEventos } from "../lib/negocio";
 import { prepararRecordatoriosFinancieros } from "../lib/recordatorios-finanzas";
-import { intervaloOperativo, type MensajeOrden, type MensajePrivado, type PlanAvisos } from "../lib/avisos-fiesta";
+import { duracionProvisional, intervaloOperativo, type MensajeOrden, type MensajePrivado, type PlanAvisos } from "../lib/avisos-fiesta";
 
 type ConfigAgenda = Omit<PlanAvisos,"responsables"|"equipos"> & {cancelado:boolean;tentativa?:boolean};
 class ConfigError extends Error {}
@@ -47,10 +47,11 @@ async function enviarCalendario(cotizacionId:number, p:ConfigAgenda) {
   const base=`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(cal)}/events`;
   const id=createHash("sha256").update("fiestas:" + cal + ":" + necesario("FIESTAS_INSTANCIA_ID") + ":" + cotizacionId).digest("hex");
   const {inicio,fin}=intervaloOperativo(p);
+  const duracion=duracionProvisional(p);
   const dato={
     id, visibility:"private", status:p.tentativa?"tentative":"confirmed",
-    summary:`Fiesta #${cotizacionId} · ${p.tentativa?"Tentativa: revisar disponibilidad":p.anticipoPendiente?"Anticipo pendiente":"Aceptada"}`,
-    description:`Montaje: ${p.montajeEvento?.replace("T"," ") ?? "por definir"}\nEvento: ${p.fechaEvento.replace("T"," ")}\nDesmontaje: ${p.desmontajeEvento?.replace("T"," ") ?? "por definir (bloque provisional de 2 h desde el inicio del evento)"}\nTraslados: ${p.trasladoAntesMin??0} min antes, ${p.trasladoDespuesMin??0} min después.`,
+    summary:`Fiesta #${cotizacionId} · ${p.tentativa?"Tentativa: revisar disponibilidad":p.anticipoPendiente?"Anticipo pendiente":"Aceptada"}${duracion?" · Franja provisional":""}`,
+    description:`Montaje: ${p.montajeEvento?.replace("T"," ") ?? "por definir"}\nEvento: ${p.fechaEvento.replace("T"," ")}\nDesmontaje: ${p.desmontajeEvento?.replace("T"," ") ?? `por confirmar (franja provisional: ${duracion} min desde el inicio, antes de sumar el traslado de salida)`}\nTraslados: ${p.trasladoAntesMin??0} min antes, ${p.trasladoDespuesMin??0} min después.`,
     location:p.lugar,start:{dateTime:inicio.toISOString(),timeZone:"America/Bogota"},
     end:{dateTime:fin.toISOString(),timeZone:"America/Bogota"},
   };

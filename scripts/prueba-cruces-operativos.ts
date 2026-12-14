@@ -4,6 +4,8 @@ import { aceptarCotizacionPublica, responderCotizacionPublica } from "../lib/cot
 import { cancelarEventoOperativo, intervaloOperativo, leerPlanAceptacion, detectarCrucesOperativos,
   resolverCruceOperativo, revisarCrucesEvento } from "../lib/avisos-fiesta";
 
+import { prepararRecordatoriosFinancieros } from "../lib/recordatorios-finanzas";
+
 async function probar() {
   assert.equal(process.env.FIESTAS_MODO,"equipo");
   assert.notEqual(process.env.FIESTAS_INTEGRACIONES,"real");
@@ -16,7 +18,7 @@ async function probar() {
   const equipo=await db.servicio.create({data:{nombre:"Cabina",categoria:"Sonido",unidad:"servicio",equipo:"Cabina #1",
     incluye:"Incluye cables",personas:1,responsableId:son.id,precioBase:100000,costoUnidad:40000}});
   const origen="http://localhost:3000";
-  async function cotizar(n:number,responsableId:number,fechaEvento:string,desmontajeEvento:string,trasladoAntesMin=0,trasladoDespuesMin=0,servicioId?:number) {
+  async function cotizar(n:number,responsableId:number,fechaEvento:string,desmontajeEvento:string|null,trasladoAntesMin=0,trasladoDespuesMin=0,servicioId?:number) {
     const c=await db.cotizacion.create({data:{creadorId:tia.id}});
     const codigo=n.toString(16).padStart(32,"0");
     const v=await db.version.create({data:{cotizacionId:c.id,numero:1,cliente:"Cliente de prueba",
@@ -74,6 +76,27 @@ async function probar() {
   assert(!(await db.eventoOperativo.findUniqueOrThrow({where:{cotizacionId:d.c.id}})).requiereRevision);
   assert.equal(await db.avisoFiesta.count({where:{cotizacionId:d.c.id,tipo:"orden",estado:"pendiente"}}),1);
   assert.equal((await db.resolucionCruce.findFirstOrThrow({where:{cotizacionId:d.c.id}})).usuarioId,null);
+  // Caso con fin no informado: se reserva la estimación, no se inventa una hora confirmada.
+  process.env.FIESTAS_DURACION_PROVISIONAL_MIN="360";
+  const p=await cotizar(5,son.id,"2099-12-29T22:00",null,0,30,equipo.id);
+  assert.equal((await aceptar(p.codigo)).status,303);
+  const pe=await db.eventoOperativo.findUniqueOrThrow({where:{cotizacionId:p.c.id}});
+  assert.equal(JSON.parse(pe.plan).duracionProvisionalMin,360);
+  assert.equal(pe.finOperativo?.toISOString(),"2099-12-30T09:30:00.000Z");
+  assert.equal(JSON.parse((await db.avisoFiesta.findFirstOrThrow({where:{cotizacionId:p.c.id,tipo:"calendario"}})).contenido).duracionProvisionalMin,360);
+  const pOrden=JSON.parse((await db.avisoFiesta.findFirstOrThrow({where:{cotizacionId:p.c.id,tipo:"orden"}})).contenido);
+  assert.match(pOrden.horarios,/franja provisional/);
+  process.env.FIESTAS_DURACION_PROVISIONAL_MIN="420";
+  const otro=await cotizar(6,son.id,"2099-12-30T02:00",null,0,0,equipo.id);
+  await aceptar(otro.codigo);
+  const oe=await db.eventoOperativo.findUniqueOrThrow({where:{cotizacionId:otro.c.id}});
+  assert.equal(JSON.parse(oe.plan).duracionProvisionalMin,420);
+  assert(oe.requiereRevision);
+  process.env.FIESTAS_WHATSAPP_COORDINADORA="+573001234500";
+  process.env.FIESTAS_URL_PUBLICA=origen;
+  await prepararRecordatoriosFinancieros(new Date("2099-12-29T13:05:00Z"));
+  const res=await db.avisoFiesta.findFirstOrThrow({where:{cotizacionId:p.c.id,tipo:"privado"}});
+  assert.match(JSON.parse(res.contenido).detalle,/Franja provisional: confirma el fin del desmontaje/);
   console.log("Cruces por montaje, traslado, responsable, equipo y personal, retención, auditoría y liberación verificados.");
 }
 
